@@ -34,6 +34,7 @@ class Settings(BaseSettings):
 
     login_max_failures: int = 5
     login_lock_minutes: int = 10
+    register_max_attempts: int = 10  # 同 IP 10 分钟内注册尝试上限（含成功与失败）
 
     # 未支付订单超时关闭后台任务（每 60 秒扫描一次）
     order_closer_enabled: bool = True

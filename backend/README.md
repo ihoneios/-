@@ -58,10 +58,17 @@ alembic current          # 当前版本，应为 3f8c1d2a9b47
 - 接口文档：`http://127.0.0.1:8000/docs`
 - 静态图片：`/uploads/**` 映射到 `UPLOAD_DIR`（默认 `backend/uploads`）
 
+### 鉴权（阶段二已冻结）
+
+- 前台：`POST /api/v1/auth/register|login|refresh`、`GET /api/v1/auth/me`、`PATCH /api/v1/users/me`、`PUT /api/v1/users/me/password`（`scope=user`）。
+- 后台：`POST /api/v1/admin/auth/login|refresh`、`GET /api/v1/admin/auth/me`、`PUT /api/v1/admin/auth/password`（`scope=admin`）；超管专属 `/api/v1/admin/accounts`、`/api/v1/admin/audit-logs`。
+- v3.0 管理员与买家同在 `users` 表，按 `role` 区分；JWT 带 `scope / role / ver`，每次请求回库校验 `role / status / token_version`。禁用、降级、改密、重置密码均递增 `token_version` 使旧令牌立即失效。
+- 限流：登录失败按账号 + IP 双维度 5 次 / 10 分钟；注册按同 IP 10 次 / 10 分钟；触发返回 `429 RATE_LIMITED` + `Retry-After`（进程内存储，多实例需换 Redis）。
+
 ## 5. 测试
 
 ```bash
-.venv/Scripts/python.exe -m pytest          # 阶段一：16 passed（结构 4 + 种子 7 + Alembic 1 + 健康检查 4）
+.venv/Scripts/python.exe -m pytest          # 阶段二：39 passed（结构 4 + 种子 7 + Alembic 1 + 健康检查 4 + 鉴权 23）
 .venv/Scripts/python.exe docs/sql/verify_sqlite.py   # 在项目根目录跑：139/139
 ```
 

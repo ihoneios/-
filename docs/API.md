@@ -7,6 +7,8 @@
 | 风格 | REST + JSON；UTF-8；请求 / 响应 `Content-Type: application/json`（上传接口为 `multipart/form-data`） |
 | 关联文档 | [PRD](./PRD.md) · [数据模型](./DATA_MODEL.md) · [页面清单](./PAGES.md) |
 
+> **实现状态（2026-12-23，阶段二完成）**：按数据库 v3.0 口径，已实现并冻结 **U01–U06、A01–A04、A53–A59**（共 17 个接口）；后台账号与买家合并到 `users` 表（`role IN ('operator','super_admin')`），`display_name` 是 `nickname` 的计算属性，接口路径与响应字段不变。鉴权限流：登录失败按**账号 + IP 双维度** 5 次 / 10 分钟锁定；注册按同 IP 10 次 / 10 分钟锁定，均返回 `429 RATE_LIMITED` + `Retry-After`。其余接口按阶段三、四实现，详见 `docs/阶段报告/阶段二-鉴权.md`。
+
 **v2.0 变更摘要**（相对 v1.0；接口前缀与既有接口路径不变，未提及部分同 v1.0）
 
 - **收藏（新增 U36–U38）**：`GET /favorites`、`POST /favorites`、`DELETE /favorites/{product_id}`；商品详情新增 `is_favorited`。

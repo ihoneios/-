@@ -40,6 +40,14 @@ class LoginRateLimiter:
                 self._locked_until.pop(key, None)
 
     def record_failure(self, key: str) -> None:
+        """记一次失败；窗口内达到上限则锁定。"""
+        self._record(key)
+
+    def record_attempt(self, key: str) -> None:
+        """记一次尝试（成功与失败都计），用于注册限流。"""
+        self._record(key)
+
+    def _record(self, key: str) -> None:
         with self._mutex:
             now = self._now()
             attempts = [ts for ts in self._failures.get(key, []) if now - ts < self.window_seconds]
@@ -64,3 +72,12 @@ class LoginRateLimiter:
 login_limiter = LoginRateLimiter(
     max_failures=settings.login_max_failures, lock_minutes=settings.login_lock_minutes
 )
+register_limiter = LoginRateLimiter(
+    max_failures=settings.register_max_attempts, lock_minutes=settings.login_lock_minutes
+)
+
+
+def clear_all_limiters() -> None:
+    """测试隔离用：清空所有进程内限流状态。"""
+    login_limiter.clear()
+    register_limiter.clear()

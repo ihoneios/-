@@ -26,6 +26,7 @@ os.environ["JWT_SECRET"] = "test-secret-0123456789abcdef0123456789abcdef"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.core.rate_limit import clear_all_limiters  # noqa: E402
 from app.db.session import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -70,6 +71,7 @@ def work_tmp() -> Path:
 @pytest.fixture(autouse=True)
 def fresh_database(_cleanup_tmp_dir):
     _load_schema()
+    clear_all_limiters()  # 登录 / 注册限流状态按用例隔离
     yield
 
 

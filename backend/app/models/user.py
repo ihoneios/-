@@ -109,6 +109,11 @@ class User(Base):
         """是否后台账号（运营 / 超管）；买家为 False。"""
         return self.role in (UserRole.OPERATOR.value, UserRole.SUPER_ADMIN.value)
 
+    @property
+    def display_name(self) -> str:
+        """v3.0 管理员显示名兼容属性：nickname 在管理员即显示名（数据库设计文档 §4.1）。"""
+        return self.nickname
+
 
 class Address(Base):
     """收货地址（每用户 ≤20 条由服务层校验；默认地址唯一由部分唯一索引 uk_addresses_default 保证）。"""
