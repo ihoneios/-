@@ -1,0 +1,1905 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>次元小铺 · 后台管理高保真原型（Ant Design 风格）</title>
+<style>
+:root{
+  --primary:#1677ff; --primary-h:#4096ff; --primary-bg:#e6f4ff; --primary-bd:#91caff;
+  --text:rgba(0,0,0,.88); --text2:rgba(0,0,0,.65); --text3:rgba(0,0,0,.45); --text4:rgba(0,0,0,.25);
+  --border:#d9d9d9; --split:#f0f0f0; --layout:#f5f5f5; --sider:#001529; --sider-active:#1677ff;
+  --success:#52c41a; --warning:#faad14; --error:#ff4d4f; --magenta:#eb2f96; --purple:#722ed1; --cyan:#13c2c2;
+  --radius:6px; --card-shadow:0 1px 2px rgba(0,0,0,.03),0 1px 6px -4px rgba(0,0,0,.12),0 1px 3px rgba(0,0,0,.02);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.5714;color:var(--text);background:var(--layout);-webkit-font-smoothing:antialiased}
+a{color:var(--primary);text-decoration:none}
+button{font-family:inherit;cursor:pointer}
+input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
+img{display:block}
+ul{list-style:none}
+.ico{display:inline-block;vertical-align:middle;flex:none}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.mono{font-variant-numeric:tabular-nums}
+
+/* ---------- 按钮 ---------- */
+.ant-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 15px;border-radius:6px;border:1px solid var(--border);background:#fff;color:var(--text);font-size:14px;font-weight:400;white-space:nowrap;transition:all .18s;box-shadow:0 2px 0 rgba(0,0,0,.02)}
+.ant-btn:hover{color:var(--primary);border-color:var(--primary)}
+.ant-btn-primary{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 2px 0 rgba(5,145,255,.1)}
+.ant-btn-primary:hover{background:var(--primary-h);border-color:var(--primary-h);color:#fff}
+.ant-btn-danger{color:var(--error);border-color:#ffccc7;background:#fff2f0}
+.ant-btn-danger:hover{color:#fff;background:var(--error);border-color:var(--error)}
+.ant-btn-link{border-color:transparent;background:transparent;box-shadow:none;color:var(--primary);padding:0 4px;height:auto}
+.ant-btn-link:hover{border-color:transparent;color:var(--primary-h);background:transparent}
+.ant-btn-link.danger{color:var(--error)}
+.ant-btn-link.danger:hover{color:#ff7875}
+.ant-btn-sm{height:24px;padding:0 8px;font-size:13px}
+.ant-btn-lg{height:40px;padding:0 20px;font-size:15px}
+.ant-btn-block{width:100%}
+.ant-btn[disabled]{opacity:.48;cursor:not-allowed;pointer-events:none}
+
+/* ---------- 表单控件 ---------- */
+.ant-input,.ant-select,textarea.ant-input{width:100%;height:32px;border:1px solid var(--border);border-radius:6px;padding:0 11px;background:#fff;outline:none;transition:all .18s}
+textarea.ant-input{height:auto;padding:7px 11px;resize:vertical;line-height:1.6}
+.ant-input:hover,.ant-select:hover{border-color:var(--primary-h)}
+.ant-input:focus,.ant-select:focus,textarea.ant-input:focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(5,145,255,.1)}
+.ant-input::placeholder{color:var(--text4)}
+.ant-select{appearance:none;padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
+.ant-input.err{border-color:var(--error);background:#fff2f0}
+.form-item{margin-bottom:16px}
+.form-item>label{display:block;font-size:14px;color:var(--text);margin-bottom:7px}
+.form-item>label .req{color:var(--error);margin-right:3px}
+.form-item .hint{font-size:12px;color:var(--text3);margin-top:4px;line-height:1.6}
+.form-item .err-tip{font-size:12px;color:var(--error);margin-top:4px;display:none}
+.form-item.has-err .err-tip{display:block}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.form-grid .full{grid-column:1/-1}
+.radio-group{display:flex;gap:16px;flex-wrap:wrap;align-items:center;min-height:32px}
+.radio-group label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:14px;color:var(--text)}
+.radio-group input{accent-color:var(--primary);width:15px;height:15px}
+.checkbox{display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:14px;color:var(--text)}
+.checkbox input{accent-color:var(--primary);width:15px;height:15px}
+
+/* ---------- 标签 / 开关 ---------- */
+.ant-tag{display:inline-flex;align-items:center;gap:3px;font-size:12px;line-height:20px;padding:0 7px;border-radius:4px;border:1px solid #d9d9d9;background:#fafafa;color:var(--text2);white-space:nowrap}
+.ant-tag-blue{background:#e6f4ff;border-color:#91caff;color:#0958d9}
+.ant-tag-green{background:#f6ffed;border-color:#b7eb8f;color:#389e0d}
+.ant-tag-orange{background:#fff7e6;border-color:#ffd591;color:#d46b08}
+.ant-tag-red{background:#fff2f0;border-color:#ffccc7;color:#cf1322}
+.ant-tag-purple{background:#f9f0ff;border-color:#d3adf7;color:#531dab}
+.ant-tag-cyan{background:#e6fffb;border-color:#87e8de;color:#08979c}
+.ant-tag-magenta{background:#fff0f6;border-color:#ffadd2;color:#c41d7f}
+.ant-tag-gold{background:#fffbe6;border-color:#ffe58f;color:#d48806}
+.ant-switch{position:relative;display:inline-block;width:44px;height:22px;border-radius:999px;border:none;background:rgba(0,0,0,.25);transition:background .2s;vertical-align:middle;flex:none}
+.ant-switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .2s;box-shadow:0 2px 4px rgba(0,35,11,.2)}
+.ant-switch.on{background:var(--primary)}
+.ant-switch.on::after{left:24px}
+.ant-switch[disabled]{opacity:.5;cursor:not-allowed}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--text4);margin-right:6px;vertical-align:middle}
+.dot.green{background:var(--success)} .dot.blue{background:var(--primary)} .dot.orange{background:var(--warning)} .dot.red{background:var(--error)} .dot.gray{background:#bfbfbf} .dot.cyan{background:var(--cyan)} .dot.purple{background:var(--purple)}
+
+/* ---------- 布局：侧栏 + 顶栏 ---------- */
+.admin-shell{display:flex;min-height:100vh}
+.sider{width:208px;background:var(--sider);color:rgba(255,255,255,.65);flex:none;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;z-index:30}
+.sider-logo{height:56px;display:flex;align-items:center;gap:9px;padding:0 20px;color:#fff;font-weight:700;font-size:16px;letter-spacing:.4px;flex:none;background:rgba(255,255,255,.03)}
+.sider-logo .mark{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#1677ff,#6C5CE7);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;color:#fff}
+.sider-menu{padding:10px 8px;flex:1;overflow:auto}
+.sider-menu .menu-label{font-size:11px;color:rgba(255,255,255,.35);padding:10px 14px 6px;letter-spacing:.6px}
+.sider-menu a{display:flex;align-items:center;gap:10px;height:40px;padding:0 14px;border-radius:6px;color:rgba(255,255,255,.65);font-size:14px;margin-bottom:4px;transition:all .18s;white-space:nowrap}
+.sider-menu a:hover{color:#fff;background:rgba(255,255,255,.08)}
+.sider-menu a.active{background:var(--primary);color:#fff;font-weight:500;box-shadow:0 2px 8px rgba(22,119,255,.35)}
+.sider-foot{padding:12px 18px;font-size:11.5px;color:rgba(255,255,255,.32);line-height:1.7;border-top:1px solid rgba(255,255,255,.08);flex:none}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{height:56px;background:#fff;display:flex;align-items:center;gap:14px;padding:0 20px;box-shadow:0 1px 4px rgba(0,21,41,.08);position:sticky;top:0;z-index:20}
+.crumb{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--text3);min-width:0}
+.crumb b{color:var(--text);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb .sep{color:var(--text4)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:12px;flex:none}
+.proto-pick{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text3)}
+.proto-pick select{height:28px;border:1px solid var(--border);border-radius:6px;padding:0 24px 0 8px;font-size:12px;max-width:190px;background-color:#fff;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 7px center;outline:none}
+.proto-pick select:focus{border-color:var(--primary)}
+.top-admin{display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:999px;background:#f5f5f5;font-size:13px;color:var(--text2)}
+.avatar{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#1677ff,#6C5CE7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:none}
+.top-icon{width:32px;height:32px;border:none;background:none;border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--text2)}
+.top-icon:hover{background:#f5f5f5;color:var(--text)}
+.content{padding:20px;flex:1}
+
+/* ---------- 页面标题 / 卡片 / 表格 ---------- */
+.page-title{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.page-title h1{font-size:20px;font-weight:600;line-height:28px}
+.page-title p{font-size:13px;color:var(--text3);margin-top:2px}
+.ant-card{background:#fff;border-radius:8px;box-shadow:var(--card-shadow);margin-bottom:16px}
+.ant-card-head{min-height:54px;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--split);flex-wrap:wrap}
+.ant-card-head h3{font-size:16px;font-weight:600}
+.ant-card-head .extra{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ant-card-body{padding:18px 20px}
+.table-wrap{overflow-x:auto}
+.ant-table{width:100%;border-collapse:collapse;font-size:14px}
+.ant-table th{background:#fafafa;font-weight:600;color:var(--text);text-align:left;padding:11px 14px;border-bottom:1px solid var(--split);white-space:nowrap;font-size:13.5px}
+.ant-table td{padding:11px 14px;border-bottom:1px solid var(--split);vertical-align:middle;color:var(--text)}
+.ant-table tbody tr:hover td{background:#fafafa}
+.ant-table tbody tr:last-child td{border-bottom:none}
+.ant-table .ops{display:flex;gap:10px;align-items:center;white-space:nowrap;flex-wrap:wrap}
+.pager{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:14px 20px 0;font-size:13px;color:var(--text2);flex-wrap:wrap}
+.pager button{min-width:30px;height:30px;border:1px solid var(--border);background:#fff;border-radius:6px;color:var(--text2);font-size:13px}
+.pager button.active{border-color:var(--primary);color:var(--primary);font-weight:600}
+.pager button[disabled]{opacity:.45;cursor:not-allowed}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.toolbar .field{display:flex;align-items:center;gap:6px}
+.toolbar .field label{font-size:13.5px;color:var(--text2);white-space:nowrap}
+.toolbar .ant-input,.toolbar .ant-select{width:180px}
+.toolbar .ant-input.w-sm{width:130px}
+.toolbar .btn-gap{margin-left:auto}
+.thumb{width:46px;height:46px;border-radius:6px;object-fit:cover;border:1px solid var(--split);background:#f5f5f5}
+.cell-title{font-weight:500;line-height:1.5;max-width:280px}
+.cell-sub{font-size:12px;color:var(--text3);line-height:1.5;margin-top:2px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ant-alert{display:flex;gap:9px;align-items:flex-start;padding:9px 13px;border-radius:6px;font-size:13px;line-height:1.65;margin-bottom:14px}
+.ant-alert-info{background:#e6f4ff;border:1px solid #91caff;color:var(--text)}
+.ant-alert-warning{background:#fffbe6;border:1px solid #ffe58f;color:var(--text)}
+.ant-alert .ico{margin-top:3px;flex:none}
+.ant-alert-info .ico{color:var(--primary)}
+.ant-alert-warning .ico{color:var(--warning)}
+.empty{padding:44px 20px;text-align:center;color:var(--text3)}
+.empty .e-ico{width:64px;height:64px;border-radius:16px;background:#fafafa;display:flex;align-items:center;justify-content:center;margin:0 auto 12px;color:var(--text4)}
+.empty b{display:block;color:var(--text2);font-weight:500;margin-bottom:4px}
+
+/* ---------- 顶部 tabs ---------- */
+.ant-tabs{display:flex;gap:4px;border-bottom:1px solid var(--split);overflow-x:auto}
+.ant-tabs button{background:none;border:none;padding:10px 14px;font-size:14px;color:var(--text2);position:relative;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.ant-tabs button:hover{color:var(--primary)}
+.ant-tabs button.active{color:var(--primary);font-weight:500}
+.ant-tabs button.active::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;background:var(--primary);border-radius:2px}
+.ant-tabs .cnt{font-size:12px;min-width:18px;height:18px;line-height:18px;padding:0 5px;border-radius:9px;background:#f0f0f0;color:var(--text2);text-align:center;font-weight:500}
+.ant-tabs button.active .cnt{background:var(--primary-bg);color:var(--primary)}
+.segmented{display:inline-flex;background:#f0f0f0;border-radius:6px;padding:2px}
+.segmented button{height:28px;padding:0 14px;border:none;background:transparent;border-radius:5px;font-size:13.5px;color:var(--text2)}
+.segmented button.active{background:#fff;color:var(--primary);font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+
+/* ---------- 登录页 ---------- */
+.login-page{min-height:100vh;display:flex;background:#f0f2f5}
+.login-left{flex:1.05;background:radial-gradient(circle at 82% 18%,rgba(108,92,231,.55),transparent 42%),radial-gradient(circle at 12% 88%,rgba(22,119,255,.5),transparent 45%),linear-gradient(140deg,#001529 0%,#0b2a55 55%,#10306b 100%);color:#fff;padding:54px 60px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
+.login-left .ln-logo{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700;letter-spacing:.5px}
+.login-left .ln-logo .mark{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#1677ff,#6C5CE7);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800}
+.login-left .ln-main{position:relative;z-index:1;max-width:500px}
+.login-left .ln-main h1{font-size:34px;line-height:1.35;letter-spacing:1px;margin-bottom:14px}
+.login-left .ln-main p{font-size:14px;line-height:1.9;color:rgba(255,255,255,.72)}
+.login-left .ln-feats{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+.login-left .ln-feats span{font-size:12.5px;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.86)}
+.login-left .ln-foot{font-size:12px;color:rgba(255,255,255,.42);position:relative;z-index:1;line-height:1.8}
+.login-deco{position:absolute;border-radius:50%;pointer-events:none}
+.login-deco.d1{width:340px;height:340px;border:1px solid rgba(255,255,255,.1);right:-90px;top:-70px}
+.login-deco.d2{width:180px;height:180px;border:1px solid rgba(255,255,255,.1);right:120px;top:150px}
+.login-deco.d3{width:64px;height:64px;border-radius:18px;background:rgba(255,255,255,.08);right:190px;bottom:120px;transform:rotate(18deg)}
+.login-right{flex:1;display:flex;align-items:center;justify-content:center;padding:40px 24px;background:#fff}
+.login-box{width:100%;max-width:380px}
+.login-box .lb-top{margin-bottom:26px}
+.login-box .lb-top h2{font-size:24px;font-weight:600;margin-bottom:6px}
+.login-box .lb-top p{font-size:13.5px;color:var(--text3)}
+.login-box .ant-input,.login-box .ant-select{height:40px;font-size:14px}
+.login-box .form-item{margin-bottom:18px}
+.login-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;font-size:13.5px}
+.login-tip{margin-top:16px;background:#f6ffed;border:1px dashed #b7eb8f;border-radius:6px;padding:9px 12px;font-size:12.5px;color:#237804;line-height:1.7}
+.login-tip b{font-weight:600}
+.login-tip button{background:#fff;border:1px solid #b7eb8f;color:#389e0d;border-radius:4px;font-size:12px;padding:1px 7px;margin-left:4px}
+.login-back{text-align:center;margin-top:18px;font-size:13px}
+
+/* ---------- 数据看板 ---------- */
+.stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:16px}
+.stat-card{background:#fff;border-radius:8px;box-shadow:var(--card-shadow);padding:18px 20px;position:relative;overflow:hidden}
+.stat-card .st-title{font-size:13.5px;color:var(--text2);display:flex;align-items:center;gap:6px}
+.stat-card .st-value{font-size:29px;font-weight:600;line-height:1.25;margin:8px 0 6px;letter-spacing:-.3px}
+.stat-card .st-value small{font-size:16px;font-weight:500;color:var(--text2);margin-left:2px}
+.stat-card .st-foot{font-size:12.5px;color:var(--text3);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.stat-card .st-foot a{font-size:12.5px}
+.stat-card .st-ico{position:absolute;right:16px;top:16px;width:38px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:#f0f7ff;color:var(--primary)}
+.stat-card .st-ico.purple{background:#f9f0ff;color:var(--purple)}
+.stat-card .st-ico.green{background:#f6ffed;color:var(--success)}
+.stat-card .st-ico.orange{background:#fff7e6;color:var(--warning)}
+.dash-row{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;margin-bottom:16px}
+.dash-row2{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px}
+.chart-legend{display:flex;gap:16px;font-size:12.5px;color:var(--text2);align-items:center;flex-wrap:wrap}
+.chart-legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.chart-svg{width:100%;height:auto;display:block}
+.donut-wrap{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.donut-wrap svg{flex:none}
+.donut-legend{flex:1;min-width:150px}
+.donut-legend .dl{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;padding:4px 0;color:var(--text2)}
+.donut-legend .dl b{color:var(--text);font-weight:500;margin-left:4px}
+.donut-legend .dl .nm{display:flex;align-items:center;gap:2px}
+.donut-legend .dl i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.low-list .ll-item{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--split)}
+.low-list .ll-item:last-child{border-bottom:none}
+.low-list img{width:38px;height:38px;border-radius:6px;object-fit:cover;background:#fafafa;flex:none}
+.low-list .ll-main{flex:1;min-width:0}
+.low-list .ll-main b{display:block;font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.low-list .ll-main span{font-size:12px;color:var(--text3)}
+.mini-table{width:100%;border-collapse:collapse}
+.mini-table th{font-size:12.5px;color:var(--text3);font-weight:400;text-align:left;padding:8px 10px;border-bottom:1px solid var(--split)}
+.mini-table td{font-size:13px;padding:9px 10px;border-bottom:1px solid var(--split)}
+.mini-table tr:last-child td{border-bottom:none}
+.mini-table tbody tr{cursor:pointer}
+.mini-table tbody tr:hover td{background:#fafafa}
+.dash-empty{padding:30px 10px;text-align:center;color:var(--text3);font-size:13px}
+
+/* ---------- 商品编辑 ---------- */
+.edit-layout{display:grid;grid-template-columns:minmax(0,1fr) 268px;gap:16px;align-items:start}
+.edit-side{position:sticky;top:76px}
+.edit-side .ant-card-body{padding:16px 18px}
+.edit-side .side-row{display:flex;justify-content:space-between;font-size:13px;color:var(--text2);padding:4px 0}
+.edit-side .side-row b{color:var(--text);font-weight:500}
+.edit-side .side-actions{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.edit-side .side-tip{font-size:12px;color:var(--text3);line-height:1.7;background:#fafafa;border-radius:6px;padding:9px 10px;margin-top:12px}
+.presale-block{background:#f9f0ff;border:1px dashed #d3adf7;border-radius:6px;padding:12px 14px 4px;margin-bottom:16px}
+.presale-block .pb-title{font-size:13px;font-weight:600;color:#531dab;margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.img-grid{display:flex;gap:12px;flex-wrap:wrap}
+.img-item{width:112px;border:1px solid var(--split);border-radius:8px;padding:6px;background:#fafafa;position:relative}
+.img-item.cover{border-color:var(--primary);background:#f0f7ff}
+.img-item img{width:98px;height:98px;border-radius:5px;object-fit:cover;background:#fff}
+.img-item .img-badge{position:absolute;top:10px;left:10px;background:var(--primary);color:#fff;font-size:11px;padding:1px 6px;border-radius:3px}
+.img-item .img-ops{display:flex;justify-content:center;gap:6px;padding-top:5px;font-size:12px}
+.img-item .img-ops button{background:none;border:none;color:var(--primary);font-size:12px;padding:1px 2px}
+.img-item .img-ops button.danger{color:var(--error)}
+.add-img{width:112px;height:150px;border:1px dashed var(--border);border-radius:8px;background:#fafafa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--text3);font-size:12.5px;transition:.2s}
+.add-img:hover{border-color:var(--primary);color:var(--primary);background:#f0f7ff}
+.md-wrap{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.md-preview{border:1px solid var(--split);border-radius:6px;padding:10px 12px;font-size:13.5px;line-height:1.8;min-height:190px;background:#fafafa;color:var(--text);overflow:auto;max-height:260px}
+.md-preview h3{font-size:14.5px;margin:2px 0 6px}
+.md-preview p{margin-bottom:7px}
+.md-preview .ph{color:var(--text3)}
+.spec-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.spec-chip{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;background:#f5f5f5;border:1px solid var(--split);border-radius:4px;padding:3px 8px;color:var(--text2)}
+.spec-chip b{font-weight:500;color:var(--text)}
+.sku-table .ant-input{height:28px;width:100%;font-size:13px}
+.sku-table td{padding:8px 8px}
+.sku-table th{padding:8px}
+.sku-table .w120{width:120px}.sku-table .w100{width:100px}.sku-table .w88{width:88px}.sku-table .w70{width:70px}
+
+/* ---------- 订单 / 详情 ---------- */
+.detail-head{background:#fff;border-radius:8px;box-shadow:var(--card-shadow);padding:18px 20px;margin-bottom:16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.detail-head .dh-main{flex:1;min-width:220px}
+.detail-head .dh-main h2{font-size:18px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.detail-head .dh-main p{font-size:13px;color:var(--text3);margin-top:4px}
+.detail-head .dh-actions{display:flex;gap:8px;flex-wrap:wrap}
+.steps-bar{display:flex;align-items:flex-start;margin:4px 0 18px}
+.steps-bar .sb-step{flex:1;text-align:center;position:relative;font-size:12.5px;color:var(--text3);padding-top:2px}
+.steps-bar .sb-step::before{content:"";position:absolute;top:13px;left:-50%;width:100%;height:2px;background:var(--split)}
+.steps-bar .sb-step:first-child::before{display:none}
+.steps-bar .sb-step .n{width:26px;height:26px;border-radius:50%;border:2px solid var(--border);background:#fff;color:var(--text3);display:flex;align-items:center;justify-content:center;margin:0 auto 6px;position:relative;z-index:1;font-size:12px}
+.steps-bar .sb-step.done{color:var(--text)}
+.steps-bar .sb-step.done .n{border-color:var(--primary);background:var(--primary);color:#fff}
+.steps-bar .sb-step.done::before{background:var(--primary)}
+.steps-bar .sb-step .sb-time{font-size:11.5px;color:var(--text3);margin-top:2px}
+.desc-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.desc-table th{width:122px;text-align:left;font-weight:400;color:var(--text3);padding:7px 10px 7px 0;vertical-align:top;white-space:nowrap}
+.desc-table td{padding:7px 0;color:var(--text);word-break:break-word}
+.amount-box{margin-left:auto;width:260px;max-width:100%}
+.amount-box .ab-row{display:flex;justify-content:space-between;font-size:13.5px;padding:5px 0;color:var(--text2)}
+.amount-box .ab-row b{color:var(--text);font-weight:400}
+.amount-box .ab-row.total{border-top:1px solid var(--split);margin-top:6px;padding-top:10px;font-size:15px;color:var(--text);font-weight:600}
+.amount-box .ab-row.total b{color:#cf1322;font-size:20px;font-weight:600}
+.timeline-admin .tl{display:flex;gap:10px;padding-bottom:14px;position:relative}
+.timeline-admin .tl:last-child{padding-bottom:0}
+.timeline-admin .tl::before{content:"";position:absolute;left:5px;top:14px;bottom:0;width:1px;background:var(--split)}
+.timeline-admin .tl:last-child::before{display:none}
+.timeline-admin .tl-dot{width:11px;height:11px;border-radius:50%;border:2px solid var(--primary);background:#fff;margin-top:4px;flex:none;z-index:1}
+.timeline-admin .tl b{display:block;font-size:13px;font-weight:500}
+.timeline-admin .tl span{font-size:12px;color:var(--text3)}
+.note-edit textarea{min-height:74px}
+.note-edit .ne-foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:12px;color:var(--text3)}
+
+/* ---------- 用户 / 轮播 ---------- */
+.drawer-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:80;animation:fadeIn .18s}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(480px,92vw);background:#fff;z-index:81;box-shadow:-6px 0 16px rgba(0,0,0,.12);display:flex;flex-direction:column;animation:slideLeft .22s ease}
+@keyframes slideLeft{from{transform:translateX(30px);opacity:.5}to{transform:translateX(0);opacity:1}}
+.drawer-head{height:56px;padding:0 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--split);flex:none}
+.drawer-head h3{font-size:16px;font-weight:600}
+.drawer-body{padding:18px 20px;overflow:auto;flex:1}
+.drawer-foot{padding:12px 20px;border-top:1px solid var(--split);display:flex;justify-content:flex-end;gap:8px;flex:none}
+.user-head{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.user-head .u-avatar{width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#1677ff,#6C5CE7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;flex:none}
+.user-head b{display:block;font-size:16px}
+.user-head span{font-size:12.5px;color:var(--text3)}
+.stat-mini{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
+.stat-mini .sm{background:#fafafa;border-radius:6px;padding:10px 12px}
+.stat-mini .sm span{font-size:12px;color:var(--text3);display:block}
+.stat-mini .sm b{font-size:19px;font-weight:600}
+.banner-preview{position:relative;border-radius:8px;overflow:hidden;aspect-ratio:1200/360;max-height:300px;background:#0b1e3e;margin-bottom:14px}
+.banner-preview .bp-slide{position:absolute;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity .45s;display:flex;align-items:center}
+.banner-preview .bp-slide.active{opacity:1}
+.banner-preview .bp-slide::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(10,14,40,.7),rgba(10,14,40,.12) 70%)}
+.banner-preview .bp-copy{position:relative;z-index:1;color:#fff;padding:0 34px;max-width:60%}
+.banner-preview .bp-copy span{font-size:11.5px;letter-spacing:.6px;opacity:.82;display:block;margin-bottom:5px}
+.banner-preview .bp-copy h3{font-size:23px;line-height:1.3;margin-bottom:6px}
+.banner-preview .bp-copy p{font-size:12.5px;color:rgba(255,255,255,.8)}
+.banner-preview .bp-dots{position:absolute;z-index:2;bottom:12px;left:34px;display:flex;gap:6px}
+.banner-preview .bp-dots button{width:7px;height:7px;border-radius:50%;border:none;background:rgba(255,255,255,.5);padding:0}
+.banner-preview .bp-dots button.active{width:20px;border-radius:4px;background:#fff}
+.banner-preview .bp-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.55);font-size:13px}
+.banner-thumb{width:116px;height:40px;border-radius:4px;object-fit:cover;border:1px solid var(--split)}
+.switch-wrap{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text2)}
+
+/* ---------- Modal / Toast ---------- */
+.toast{position:fixed;left:50%;top:18px;transform:translate(-50%,-12px);z-index:120;background:#fff;color:var(--text);padding:9px 16px;border-radius:6px;font-size:13.5px;box-shadow:0 6px 16px rgba(0,0,0,.12),0 3px 6px -4px rgba(0,0,0,.12);opacity:0;pointer-events:none;transition:.22s;display:flex;align-items:center;gap:7px;max-width:86vw}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.ok .ico{color:var(--success)} .toast.warn .ico{color:var(--warning)} .toast.err .ico{color:var(--error)}
+.modal-mask{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:70px 16px 30px;overflow:auto;animation:fadeIn .16s}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.modal{background:#fff;border-radius:8px;width:100%;max-width:540px;box-shadow:0 6px 16px rgba(0,0,0,.08),0 3px 6px -4px rgba(0,0,0,.12),0 9px 28px 8px rgba(0,0,0,.05);animation:zoomIn .18s ease}
+.modal.sm{max-width:420px}
+.modal.lg{max-width:700px}
+@keyframes zoomIn{from{transform:scale(.96);opacity:.6}to{transform:scale(1);opacity:1}}
+.modal-head{padding:16px 20px 10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.modal-head h3{font-size:16px;font-weight:600}
+.modal-x{width:28px;height:28px;border:none;background:none;border-radius:4px;color:var(--text3);display:flex;align-items:center;justify-content:center}
+.modal-x:hover{background:#f5f5f5;color:var(--text)}
+.modal-body{padding:6px 20px 16px}
+.modal-foot{padding:4px 20px 16px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.modal-msg{font-size:14px;line-height:1.8;color:var(--text2)}
+.modal-msg b{color:var(--text)}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:13.5px;padding:5px 0;color:var(--text2)}
+.kv b{color:var(--text);font-weight:500;text-align:right}
+.success-icon{width:52px;height:52px;border-radius:50%;background:#f6ffed;color:var(--success);display:flex;align-items:center;justify-content:center;margin-bottom:10px}
+
+/* ---------- 响应式 ---------- */
+@media (max-width:1100px){
+  .stat-grid{grid-template-columns:repeat(2,1fr)}
+  .dash-row,.dash-row2,.edit-layout{grid-template-columns:1fr}
+  .edit-side{position:static}
+}
+@media (max-width:860px){
+  .sider{width:64px}
+  .sider-logo{padding:0;justify-content:center}
+  .sider-logo span.txt{display:none}
+  .sider-menu a{justify-content:center;padding:0;font-size:0;gap:0}
+  .sider-menu a .ico{width:20px;height:20px}
+  .sider-menu .menu-label{display:none}
+  .sider-foot{display:none}
+  .login-left{display:none}
+  .login-right{flex:1}
+  .form-grid{grid-template-columns:1fr}
+  .md-wrap{grid-template-columns:1fr}
+  .proto-pick .pick-label{display:none}
+  .banner-preview .bp-copy h3{font-size:17px}
+  .banner-preview .bp-copy{padding:0 18px;max-width:78%}
+  .banner-preview .bp-dots{left:18px}
+}
+@media (max-width:600px){
+  .content{padding:12px}
+  .topbar{padding:0 12px}
+  .stat-grid{grid-template-columns:1fr}
+  .proto-pick{display:none}
+  .login-right{padding:24px 16px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="drawerRoot"></div>
+<div id="modalRoot"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script>
+/* ================= 图标 ================= */
+const ICONS = {
+  dashboard:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  category:'<path d="M4 6h16M4 12h16M4 18h9"/><circle cx="19" cy="18" r="2"/>',
+  box:'<path d="M3 8l9-5 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8"/>',
+  file:'<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>',
+  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  picture:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>',
+  edit:'<path d="M4 20h4L20 8l-4-4L4 16v4z"/>',
+  trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
+  close:'<path d="M6 6l12 12M18 6L6 18"/>',
+  check:'<path d="M4 12l5 5L20 6"/>',
+  right:'<path d="M9 6l6 6-6 6"/>', left:'<path d="M15 6l-6 6 6 6"/>',
+  arrowLeft:'<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  truck:'<path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="6.5" cy="18" r="1.6"/><circle cx="17.5" cy="18" r="1.6"/>',
+  refresh:'<path d="M20 11a8 8 0 0 0-14.5-4M4 13a8 8 0 0 0 14.5 4M4 5v4h4M20 19v-4h-4"/>',
+  lock:'<rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+  logout:'<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  warning:'<path d="M12 4l9 16H3L12 4zM12 10v4M12 17h.01"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  wallet:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 14h2"/>',
+  copy:'<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 16H4V5h11v1"/>',
+  bell:'<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 21h4"/>',
+  filter:'<path d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/>',
+  star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z"/>'
+};
+function icon(name, size=16, stroke=1.8){
+  return `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]||''}</svg>`;
+}
+
+/* ================= 占位图 ================= */
+const PAL = {1:['#EEF2FF','#C7D2FE','#4F46E5'],2:['#FFF0F6','#FBCFE8','#DB2777'],3:['#ECFEFF','#A5F3FC','#0891B2'],4:['#FFF7ED','#FED7AA','#EA580C'],5:['#FEFCE8','#FEF08A','#A16207']};
+function glyphMini(cat, ink){
+  if(cat===1) return `<rect x="198" y="190" width="204" height="240" rx="16" fill="#fff" opacity=".94"/><path d="M300 196v228" stroke="${ink}" stroke-width="6" opacity=".55"/><rect x="224" y="230" width="52" height="9" rx="4.5" fill="${ink}" opacity=".45"/><rect x="224" y="256" width="40" height="8" rx="4" fill="${ink}" opacity=".28"/><path d="M330 302l9.5 19 21 3-15 14.5 3.5 20.5-19-10-19 10 3.5-20.5-15-14.5 21-3z" fill="${ink}" opacity=".85"/>`;
+  if(cat===2) return `<circle cx="300" cy="290" r="116" fill="#fff" opacity=".92"/><circle cx="300" cy="290" r="94" fill="${ink}" opacity=".9"/><path d="M300 222l15 30 33 5-24 23 6 33-30-16-30 16 6-33-24-23 33-5z" fill="#fff" opacity=".95"/><rect x="288" y="400" width="24" height="36" rx="8" fill="${ink}" opacity=".55"/>`;
+  if(cat===3) return `<ellipse cx="300" cy="452" rx="118" ry="22" fill="${ink}" opacity=".2"/><rect x="200" y="146" width="200" height="286" rx="28" fill="#fff" opacity=".9"/><rect x="216" y="162" width="168" height="254" rx="20" fill="${ink}" opacity=".78"/><circle cx="300" cy="262" r="52" fill="#fff" opacity=".88"/><path d="M300 224l10 21 23 3-17 16 4 23-20-11-20 11 4-23-17-16 23-3z" fill="${ink}" opacity=".8"/><path d="M250 432h100l16 26H234z" fill="${ink}" opacity=".55"/>`;
+  if(cat===4) return `<circle cx="234" cy="188" r="44" fill="${ink}" opacity=".55"/><circle cx="366" cy="188" r="44" fill="${ink}" opacity=".55"/><ellipse cx="300" cy="300" rx="138" ry="128" fill="${ink}" opacity=".85"/><circle cx="252" cy="286" r="15" fill="#fff"/><circle cx="348" cy="286" r="15" fill="#fff"/><circle cx="252" cy="288" r="7" fill="#3B2A1E"/><circle cx="348" cy="288" r="7" fill="#3B2A1E"/><ellipse cx="228" cy="322" rx="18" ry="10" fill="#fff" opacity=".38"/><ellipse cx="372" cy="322" rx="18" ry="10" fill="#fff" opacity=".38"/><path d="M286 328q14 14 28 0" stroke="#3B2A1E" stroke-width="6" fill="none" stroke-linecap="round"/>`;
+  return `<rect x="160" y="190" width="160" height="190" rx="24" fill="${ink}" opacity=".6" transform="rotate(-12 240 285)"/><rect x="290" y="150" width="170" height="200" rx="26" fill="#fff" opacity=".92" transform="rotate(9 375 250)"/><rect x="318" y="182" width="114" height="136" rx="16" fill="${ink}" opacity=".78" transform="rotate(9 375 250)"/><path d="M300 382l18 36 40 6-29 28 7 40-36-19-36 19 7-40-29-28 40-6z" fill="${ink}" opacity=".82"/>`;
+}
+function art(cat, variant=0){
+  const [bg, mid, ink] = PAL[cat];
+  const ox = [0, 26, -22, 12][variant % 4], oy = [0, -10, 14, 8][variant % 4];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${bg}"/><stop offset="1" stop-color="${mid}"/></linearGradient></defs><rect width="600" height="600" fill="url(#bg)"/><circle cx="110" cy="120" r="150" fill="#fff" opacity=".4"/><circle cx="520" cy="500" r="180" fill="${ink}" opacity=".1"/><circle cx="520" cy="96" r="46" fill="${ink}" opacity=".14"/><g transform="translate(${ox} ${oy})">${glyphMini(cat, ink)}</g><text x="300" y="566" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="21" fill="${ink}" opacity=".62" font-weight="600">虚构示例 · 占位图</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+function bannerArt(i){
+  const sets = [['#2B2280','#5B4BE0','#FF7BA8'],['#9D2C5B','#FF7A6B','#FFC978'],['#0B4F6C','#2563EB','#8B5CF6']];
+  const [c1,c2,c3] = sets[i % 3];
+  const decos = [
+    `<circle cx="980" cy="120" r="150" fill="#fff" opacity=".1"/><circle cx="980" cy="120" r="92" fill="#FFE9A8" opacity=".85"/><circle cx="1040" cy="70" r="18" fill="#fff" opacity=".85"/><g fill="#fff" opacity=".75"><circle cx="830" cy="80" r="4"/><circle cx="880" cy="240" r="3"/><circle cx="1080" cy="270" r="4"/><circle cx="760" cy="300" r="3"/><circle cx="1120" cy="360" r="3"/></g><g transform="translate(880 210)"><circle cx="60" cy="46" r="42" fill="#fff" opacity=".9"/><path d="M12 60c10-36 28-52 48-52s38 16 48 52c-18-14-32-18-48-18s-30 4-48 18z" fill="#3B2FA8" opacity=".85"/><path d="M24 104c14-18 58-18 72 0l18 76H6z" fill="#FF7BA8"/></g>`,
+    `<circle cx="920" cy="300" r="170" fill="#fff" opacity=".14"/><circle cx="1060" cy="110" r="70" fill="#fff" opacity=".22"/><circle cx="820" cy="90" r="30" fill="#fff" opacity=".28"/><g transform="translate(880 130)"><circle cx="80" cy="80" r="80" fill="#fff" opacity=".95"/><circle cx="80" cy="80" r="60" fill="#FF5C93" opacity=".85"/><path d="M80 46l12 25 27 4-20 19 5 27-24-13-24 13 5-27-20-19 27-4z" fill="#fff"/></g>`,
+    `<circle cx="960" cy="300" r="190" fill="#fff" opacity=".1"/><g transform="translate(880 90)"><rect x="10" y="20" width="150" height="220" rx="24" fill="#fff" opacity=".9"/><rect x="26" y="36" width="118" height="188" rx="16" fill="#6366F1" opacity=".8"/><circle cx="85" cy="120" r="40" fill="#fff" opacity=".9"/><path d="M85 86l10 20 22 3-16 16 4 22-20-11-20 11 4-22-16-16 22-3z" fill="#6366F1"/></g><g fill="#fff" opacity=".7"><circle cx="1080" cy="90" r="4"/><circle cx="820" cy="110" r="3"/><circle cx="1100" cy="380" r="4"/><circle cx="760" cy="360" r="3"/></g>`
+  ];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420"><defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset=".55" stop-color="${c2}"/><stop offset="1" stop-color="${c3}"/></linearGradient></defs><rect width="1200" height="420" fill="url(#b)"/><path d="M0 320C200 250 360 380 560 310s360 40 640-40V420H0z" fill="#fff" opacity=".08"/>${decos[i % 3]}</svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+/* ================= 基础数据 ================= */
+const CATS = [
+  {id:1,name:'同人本',sortOrder:10,active:true,createdAt:'2026-11-20 10:00'},
+  {id:2,name:'徽章挂件',sortOrder:20,active:true,createdAt:'2026-11-20 10:00'},
+  {id:3,name:'色纸立牌',sortOrder:30,active:true,createdAt:'2026-11-20 10:00'},
+  {id:4,name:'毛绒玩偶',sortOrder:40,active:true,createdAt:'2026-11-20 10:00'},
+  {id:5,name:'其他周边',sortOrder:50,active:true,createdAt:'2026-11-20 10:00'}
+];
+const catName = id => (CATS.find(c=>c.id===Number(id))||{}).name || '—';
+
+const PRODUCTS = [
+  {id:1,cat:1,title:'「星海旅人」同人画集《星轨》',subtitle:'星屑社 104P 全彩插画集 · 预售',studio:'星屑社',mode:'presale',base:88,stock:120,unlimited:false,sold:326,status:'on_sale',preEnd:'2027-01-10T20:00',shipDate:'2027-02-28',updatedAt:'2026-12-21 16:40',featured:true,sort:10,
+    specs:[{name:'规格',opts:['默认']}],skuRows:[{spec:'默认规格',price:88,origPrice:118,stock:120,unlimited:false}]},
+  {id:2,cat:1,title:'「月下茶会」设定集《茶会手帖》',subtitle:'月见工房 · A5 全彩 72P 设定集 · 现货',studio:'月见工房',mode:'in_stock',base:68,stock:42,unlimited:false,sold:512,status:'on_sale',preEnd:'',shipDate:'',updatedAt:'2026-12-20 11:20',featured:true,sort:20,
+    specs:[{name:'规格',opts:['默认']}],skuRows:[{spec:'默认规格',price:68,origPrice:88,stock:42,unlimited:false}]},
+  {id:3,cat:2,title:'「星海旅人」全员 圆形吧唧',subtitle:'58mm 亮面徽章 · 现货发售',studio:'星屑社',mode:'in_stock',base:18,stock:120,unlimited:false,sold:1024,status:'on_sale',preEnd:'',shipDate:'',updatedAt:'2026-12-19 15:05',featured:true,sort:30,
+    specs:[{name:'角色',opts:['星野','凛','千夏','柚']}],skuRows:[{spec:'角色：星野',price:18,origPrice:24,stock:30,unlimited:false},{spec:'角色：凛',price:18,origPrice:24,stock:30,unlimited:false},{spec:'角色：千夏',price:18,origPrice:24,stock:30,unlimited:false},{spec:'角色：柚',price:18,origPrice:24,stock:30,unlimited:false}]},
+  {id:4,cat:2,title:'「月下茶会」方形徽章',subtitle:'月见工房 · 65mm 方吧唧 · 现货',studio:'月见工房',mode:'in_stock',base:22,stock:8,unlimited:false,sold:286,status:'on_sale',preEnd:'',shipDate:'',updatedAt:'2026-12-18 09:45',featured:false,sort:40,
+    specs:[{name:'规格',opts:['默认']}],skuRows:[{spec:'默认规格',price:22,origPrice:28,stock:8,unlimited:false}]},
+  {id:5,cat:2,title:'「星海旅人」星野 / 凛 亚克力挂件',subtitle:'星屑社 · 双面印刷 · 预售',studio:'星屑社',mode:'presale',base:32,stock:60,unlimited:false,sold:198,status:'on_sale',preEnd:'2026-12-20T20:00',shipDate:'2027-02-10',updatedAt:'2026-12-20 20:00',featured:false,sort:50,
+    specs:[{name:'规格',opts:['默认']}],skuRows:[{spec:'默认规格',price:32,origPrice:42,stock:60,unlimited:false}]},
+  {id:6,cat:3,title:'「星海旅人」星野 / 凛 亚克力立牌',subtitle:'星屑社 二创周边 · 双面印刷 · 预售',studio:'星屑社',mode:'presale',base:48,stock:36,unlimited:false,sold:640,status:'on_sale',preEnd:'2027-01-12T20:00',shipDate:'2027-03-05',updatedAt:'2026-12-22 14:10',featured:true,sort:60,
+    specs:[{name:'角色',opts:['星野','凛']},{name:'款式',opts:['常规','流沙']}],skuRows:[{spec:'角色：星野 / 款式：常规',price:48,origPrice:68,stock:9,unlimited:false},{spec:'角色：星野 / 款式：流沙',price:68,origPrice:88,stock:9,unlimited:false},{spec:'角色：凛 / 款式：常规',price:48,origPrice:68,stock:9,unlimited:false},{spec:'角色：凛 / 款式：流沙',price:68,origPrice:88,stock:9,unlimited:false}]},
+  {id:7,cat:3,title:'「月下茶会」千夏 / 柚 流沙亚克力立牌',subtitle:'月见工房 · 流沙手工灌制 · 再贩预售',studio:'月见工房',mode:'presale',base:78,stock:0,unlimited:true,sold:412,status:'on_sale',preEnd:'2027-01-18T20:00',shipDate:'2027-03-15',updatedAt:'2026-12-22 10:30',featured:true,sort:70,
+    specs:[{name:'角色',opts:['千夏','柚']}],skuRows:[{spec:'角色：千夏',price:78,origPrice:98,stock:0,unlimited:true},{spec:'角色：柚',price:78,origPrice:98,stock:0,unlimited:true}]},
+  {id:8,cat:3,title:'「星海旅人」星野 色纸套组',subtitle:'星屑社 · 含烫金签名款 · 现货',studio:'星屑社',mode:'in_stock',base:36,stock:3,unlimited:false,sold:233,status:'on_sale',preEnd:'',shipDate:'',updatedAt:'2026-12-17 17:22',featured:false,sort:80,
+    specs:[{name:'规格',opts:['默认']}],skuRows:[{spec:'默认规格',price:36,origPrice:48,stock:3,unlimited:false}]},
+  {id:9,cat:4,title:'「月下茶会」柚 毛绒挂件',subtitle:'月见工房 · 12cm 水晶超柔面料 · 现货',studio:'月见工房',mode:'in_stock',base:45,stock:26,unlimited:false,sold:356,status:'on_sale',preEnd:'',shipDate:'',updatedAt:'2026-12-16 13:08',featured:false,sort:90,
+    specs:[{name:'规格',opts:['默认']}],skuRows:[{spec:'默认规格',price:45,origPrice:58,stock:26,unlimited:false}]},
+  {id:10,cat:4,title:'「星海旅人」星野 毛绒玩偶（场贩余量）',subtitle:'场贩余量 · 已售罄展示样例',studio:'星屑社',mode:'in_stock',base:128,stock:0,unlimited:false,sold:520,status:'on_sale',preEnd:'',shipDate:'',updatedAt:'2026-12-15 09:50',featured:false,sort:100,
+    specs:[{name:'规格',opts:['默认']}],skuRows:[{spec:'默认规格',price:128,origPrice:158,stock:0,unlimited:false}]},
+  {id:11,cat:5,title:'「星海旅人」文件夹两件套',subtitle:'星屑社 · A4 磨砂 PP · 现货',studio:'星屑社',mode:'in_stock',base:15,stock:60,unlimited:false,sold:168,status:'on_sale',preEnd:'',shipDate:'',updatedAt:'2026-12-14 16:30',featured:false,sort:110,
+    specs:[{name:'规格',opts:['默认']}],skuRows:[{spec:'默认规格',price:15,origPrice:20,stock:60,unlimited:false}]},
+  {id:12,cat:5,title:'「月下茶会」贴纸包',subtitle:'月见工房 · 两款可选 · 预售',studio:'月见工房',mode:'presale',base:12,stock:200,unlimited:false,sold:720,status:'on_sale',preEnd:'2027-01-22T20:00',shipDate:'2027-03-20',updatedAt:'2026-12-23 09:12',featured:true,sort:120,
+    specs:[{name:'款式',opts:['A款','B款']}],skuRows:[{spec:'款式：A款',price:12,origPrice:16,stock:100,unlimited:false},{spec:'款式：B款',price:12,origPrice:16,stock:100,unlimited:false}]}
+];
+PRODUCTS.forEach((p,i)=>{
+  p.img = art(p.cat, i % 3);
+  p.images = [art(p.cat,0), art(p.cat,1), art(p.cat,2)];
+  p.type = '同人制品';
+  p.desc = `## 商品介绍\n\n「${p.title.split('」')[0].replace('「','')}」系列虚构周边，由虚构社团「${p.studio}」出品。\n\n## 商品信息\n\n- 出品社团：${p.studio}\n- 售卖方式：${p.mode==='presale'?'全款预售，截单后统一制作发货':'现货，下单后 48 小时内发货'}\n- 展示图片为内嵌 SVG 占位图，仅用于课程设计演示\n\n## 购买说明\n\n本站不接入真实支付与物流，所有流程均为模拟演示。`;
+});
+
+/* ---------- 订单（9 笔，覆盖 6 种状态） ---------- */
+function oi(pid, spec, qty){
+  const p = PRODUCTS.find(x=>x.id===pid);
+  return {pid, title:p.title, spec, price:p.skuRows[0].price, qty, img:p.img, presale:p.mode==='presale', shipDate:p.shipDate};
+}
+const ORDERS = [
+  {no:'AC20261223135501',status:'pending_payment',buyer:'小星',email:'demo@example.com',createdAt:'2026-12-23 13:55:01',paidAt:'',items:[oi(6,'角色：星野 / 款式：常规',1),oi(3,'角色：星野',1)],goods:66,shipping:8,total:74,addr:'上海市 徐汇区 漕溪北路 100 号 3 号楼 502 室',phone:'138 0013 6621',note:'',adminNote:'',logistics:null,refund:null,cancel:null,
+    pay:{no:'—',method:'—',txn:'—'},logs:[{t:'2026-12-23 13:55:01',text:'买家提交订单，占用库存'}]},
+  {no:'AC20261222182033',status:'paid',buyer:'阿澈',email:'ache@example.com',createdAt:'2026-12-22 18:20:33',paidAt:'2026-12-22 18:22:10',items:[oi(1,'默认规格',1)],goods:88,shipping:8,total:96,addr:'江苏省 南京市 鼓楼区 中山北路 18 号 2 栋 601 室',phone:'139 2201 8872',note:'发货前请检查包装',adminNote:'预售商品，2 月底统一发货',logistics:null,refund:null,cancel:null,
+    pay:{no:'PAY20261222182210612033',method:'模拟支付（Mock）',txn:'MOCK20261222002218'},logs:[{t:'2026-12-22 18:20:33',text:'买家提交订单'},{t:'2026-12-22 18:22:10',text:'模拟支付成功，支付单号 PAY20261222182210612033'}]},
+  {no:'AC20261222110520',status:'paid',buyer:'糖霜',email:'tangshuang@example.com',createdAt:'2026-12-22 11:05:20',paidAt:'2026-12-22 11:07:02',items:[oi(7,'角色：千夏',1)],goods:78,shipping:8,total:86,addr:'浙江省 杭州市 西湖区 文三路 88 号创意园 B 座 201',phone:'137 5520 1133',note:'',adminNote:'',logistics:null,refund:{status:'requested',reason:'想换成「柚」款，还没发货麻烦取消',appliedAt:'2026-12-23 09:20:11',amount:86},cancel:null,
+    pay:{no:'PAY20261222110702612033',method:'模拟支付（Mock）',txn:'MOCK20261222001105'},logs:[{t:'2026-12-22 11:05:20',text:'买家提交订单'},{t:'2026-12-22 11:07:02',text:'模拟支付成功'},{t:'2026-12-23 09:20:11',text:'买家申请退款：想换成「柚」款，还没发货麻烦取消'}]},
+  {no:'AC20261220163044',status:'shipped',buyer:'夜航',email:'yehang@example.com',createdAt:'2026-12-20 16:30:44',paidAt:'2026-12-20 16:31:20',items:[oi(2,'默认规格',1),oi(4,'默认规格',1)],goods:90,shipping:8,total:98,addr:'广东省 广州市 天河区 体育西路 66 号 1203 室',phone:'186 0200 7741',note:'工作日送货',adminNote:'',logistics:{company:'中通快递',tracking:'ZT202612180001',shippedAt:'2026-12-21 10:05:00'},refund:null,cancel:null,
+    pay:{no:'PAY20261220163120612033',method:'模拟支付（Mock）',txn:'MOCK20261220002201'},logs:[{t:'2026-12-20 16:30:44',text:'买家提交订单'},{t:'2026-12-20 16:31:20',text:'模拟支付成功'},{t:'2026-12-21 10:05:00',text:'运营发货：中通快递 ZT202612180001'}]},
+  {no:'AC20261218142510',status:'completed',buyer:'米团',email:'mit@example.com',createdAt:'2026-12-18 14:25:10',paidAt:'2026-12-18 14:25:48',items:[oi(9,'默认规格',1)],goods:45,shipping:8,total:53,addr:'四川省 成都市 武侯区 科华北路 9 号附 3 号',phone:'159 2810 6602',note:'',adminNote:'',logistics:{company:'圆通速递',tracking:'YT202612170088',shippedAt:'2026-12-19 09:40:00'},refund:null,cancel:null,
+    pay:{no:'PAY20261218142548612033',method:'模拟支付（Mock）',txn:'MOCK20261218002222'},logs:[{t:'2026-12-18 14:25:10',text:'买家提交订单'},{t:'2026-12-18 14:25:48',text:'模拟支付成功'},{t:'2026-12-19 09:40:00',text:'运营发货：圆通速递 YT202612170088'},{t:'2026-12-20 16:12:00',text:'买家确认收货，订单完成'}]},
+  {no:'AC20261217101500',status:'cancelled',buyer:'白桃',email:'baitao@example.com',createdAt:'2026-12-17 10:15:00',paidAt:'',items:[oi(10,'默认规格',1)],goods:128,shipping:0,total:128,addr:'湖北省 武汉市 洪山区 珞喻路 1037 号 6 栋',phone:'150 7100 2286',note:'',adminNote:'',logistics:null,refund:null,cancel:{by:'user',reason:'暂时不需要了',at:'2026-12-17 10:16:30'},
+    pay:{no:'—',method:'—',txn:'—'},logs:[{t:'2026-12-17 10:15:00',text:'买家提交订单'},{t:'2026-12-17 10:16:30',text:'买家取消订单，库存回补'}]},
+  {no:'AC20261215193022',status:'refunded',buyer:'小星',email:'demo@example.com',createdAt:'2026-12-15 19:30:22',paidAt:'2026-12-15 19:31:05',items:[oi(11,'默认规格',2)],goods:30,shipping:8,total:38,addr:'上海市 徐汇区 漕溪北路 100 号 3 号楼 502 室',phone:'138 0013 6621',note:'',adminNote:'',logistics:null,refund:{status:'completed',reason:'重复下单，申请退款',appliedAt:'2026-12-15 19:40:00',reviewedAt:'2026-12-16 10:05:00',amount:38,restock:true,rejectReason:''},cancel:null,
+    pay:{no:'PAY20261215193105612033',method:'模拟支付（Mock）',txn:'MOCK20261215003301'},logs:[{t:'2026-12-15 19:30:22',text:'买家提交订单'},{t:'2026-12-15 19:31:05',text:'模拟支付成功'},{t:'2026-12-15 19:40:00',text:'买家申请退款：重复下单，申请退款'},{t:'2026-12-16 10:05:00',text:'运营审核通过退款，回补库存，订单变为已退款'}]},
+  {no:'AC20261212112008',status:'completed',buyer:'糖霜',email:'tangshuang@example.com',createdAt:'2026-12-12 11:20:08',paidAt:'2026-12-12 11:20:44',items:[oi(3,'角色：凛',2)],goods:36,shipping:8,total:44,addr:'浙江省 杭州市 西湖区 文三路 88 号创意园 B 座 201',phone:'137 5520 1133',note:'',adminNote:'',logistics:{company:'中通快递',tracking:'ZT202612110052',shippedAt:'2026-12-13 10:20:00'},refund:null,cancel:null,
+    pay:{no:'PAY20261212112044612033',method:'模拟支付（Mock）',txn:'MOCK20261212001122'},logs:[{t:'2026-12-12 11:20:08',text:'买家提交订单'},{t:'2026-12-12 11:20:44',text:'模拟支付成功'},{t:'2026-12-13 10:20:00',text:'运营发货：中通快递 ZT202612110052'},{t:'2026-12-14 09:30:00',text:'买家确认收货，订单完成'}]},
+  {no:'AC20261223140010',status:'pending_payment',buyer:'夜航',email:'yehang@example.com',createdAt:'2026-12-23 14:00:10',paidAt:'',items:[oi(12,'款式：A款',2)],goods:24,shipping:8,total:32,addr:'广东省 广州市 天河区 体育西路 66 号 1203 室',phone:'186 0200 7741',note:'',adminNote:'',logistics:null,refund:null,cancel:null,
+    pay:{no:'—',method:'—',txn:'—'},logs:[{t:'2026-12-23 14:00:10',text:'买家提交订单，占用库存'}]}
+];
+
+const CUSTOMERS = [
+  {id:1,email:'demo@example.com',nickname:'小星',status:'active',orderCount:3,totalPaid:112,registeredAt:'2026-11-02 10:20',lastLogin:'2026-12-23 13:40'},
+  {id:2,email:'ache@example.com',nickname:'阿澈',status:'active',orderCount:1,totalPaid:96,registeredAt:'2026-11-18 21:05',lastLogin:'2026-12-22 18:20'},
+  {id:3,email:'tangshuang@example.com',nickname:'糖霜',status:'active',orderCount:2,totalPaid:130,registeredAt:'2026-11-20 15:32',lastLogin:'2026-12-23 09:15'},
+  {id:4,email:'yehang@example.com',nickname:'夜航',status:'active',orderCount:2,totalPaid:130,registeredAt:'2026-11-25 09:11',lastLogin:'2026-12-23 13:58'},
+  {id:5,email:'mit@example.com',nickname:'米团',status:'disabled',orderCount:1,totalPaid:53,registeredAt:'2026-11-26 20:44',lastLogin:'2026-12-18 14:22'},
+  {id:6,email:'baitao@example.com',nickname:'白桃',status:'active',orderCount:1,totalPaid:128,registeredAt:'2026-12-01 12:08',lastLogin:'2026-12-17 10:12'}
+];
+const ADMINS = [
+  {id:1,username:'admin',displayName:'店主',role:'super_admin',status:'active',lastLogin:'2026-12-23 09:02',createdAt:'2026-11-01 10:00'},
+  {id:2,username:'operator',displayName:'小运营',role:'operator',status:'active',lastLogin:'2026-12-22 17:31',createdAt:'2026-11-05 14:20'}
+];
+const BANNERS = [
+  {id:1,title:'「星海旅人」新刊画集《星轨》',eyebrow:'NEW RELEASE · 新刊预售',desc:'104P 全彩插画集 · 1 月 10 日截单 · 预计 2 月底发货',img:bannerArt(0),linkType:'商品详情',link:'/products/1',sort:1,active:true,startAt:'2026-12-20 00:00',endAt:'2027-01-10 23:59'},
+  {id:2,title:'冬日周边企划 · 现货热卖中',eyebrow:'IN STOCK · 现货专区',desc:'徽章、色纸、毛绒玩偶，满 ¥99 包邮',img:bannerArt(1),linkType:'站内页面',link:'/products',sort:2,active:true,startAt:'2026-12-01 00:00',endAt:'2027-01-31 23:59'},
+  {id:3,title:'预售专区上线，截单发货一目了然',eyebrow:'PRESALE · 预售专区',desc:'全款预售 · 截单前可下单 · 发货时间提前公示',img:bannerArt(2),linkType:'预售专区',link:'/presale',sort:3,active:true,startAt:'2026-12-15 00:00',endAt:'2027-02-28 23:59'}
+];
+const DASH_DATA = {
+  today:{orders:3,sales:412,trend:[{label:'今日',sales:412,orders:3}]},
+  '7d':{orders:18,sales:2864,trend:[{label:'12-17',sales:356,orders:2},{label:'12-18',sales:412,orders:3},{label:'12-19',sales:398,orders:2},{label:'12-20',sales:466,orders:3},{label:'12-21',sales:380,orders:2},{label:'12-22',sales:440,orders:3},{label:'12-23',sales:412,orders:3}]},
+  '30d':{orders:76,sales:12680,trend:[{label:'11-24',sales:920,orders:5},{label:'11-27',sales:1080,orders:6},{label:'11-30',sales:860,orders:5},{label:'12-03',sales:1320,orders:8},{label:'12-06',sales:1460,orders:9},{label:'12-09',sales:1180,orders:7},{label:'12-12',sales:1520,orders:9},{label:'12-15',sales:1380,orders:8},{label:'12-18',sales:1440,orders:9},{label:'12-21',sales:1520,orders:10}]}
+};
+
+/* ================= 状态与工具 ================= */
+const state = {
+  admin:{username:'admin',displayName:'店主',role:'super_admin'},
+  range:'7d',
+  categories:CATS.map(c=>({...c})),
+  products:PRODUCTS,
+  orders:ORDERS,
+  customers:CUSTOMERS,
+  admins:ADMINS,
+  banners:BANNERS,
+  bannerPreview:0,
+  productQuery:{kw:'',cat:'',status:'',mode:'',page:1},
+  orderQuery:{tab:'all',kw:'',status:'',refund:'',start:'',end:'',page:1},
+  custTab:'users',
+  editImages:[]
+};
+let ROUTE = {path:'/dashboard', params:new URLSearchParams()};
+
+const money = n => '¥' + Number(n).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const fmtDT = s => s ? String(s).replace('T',' ').slice(0,16) : '—';
+const findP = id => state.products.find(p=>p.id===Number(id));
+const findO = no => state.orders.find(o=>o.no===no);
+const csProductCount = id => state.products.filter(p=>p.cat===Number(id)).length;
+const isPresaleEnded = p => p.mode==='presale' && p.preEnd && new Date(p.preEnd).getTime() <= Date.now();
+
+/* Toast / Modal / Confirm / Drawer */
+let toastTimer = null;
+function toast(msg, type='ok'){
+  const el = document.getElementById('toast');
+  const ic = type==='ok' ? 'check' : type==='warn' ? 'warning' : 'warning';
+  el.className = 'toast show ' + type;
+  el.innerHTML = icon(ic,15) + '<span>' + msg + '</span>';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>{ el.className = 'toast ' + type; }, 2300);
+}
+function openModal(html){ document.getElementById('modalRoot').innerHTML = `<div class="modal-mask" onclick="if(event.target===this)closeModal()">${html}</div>`; }
+function closeModal(){ document.getElementById('modalRoot').innerHTML = ''; }
+let confirmCb = null;
+function confirmDialog(title, msgHtml, okText, cb, danger, widthClass='sm'){
+  confirmCb = cb;
+  openModal(`<div class="modal ${widthClass}"><div class="modal-head"><h3>${title}</h3><button class="modal-x" aria-label="关闭" onclick="closeModal()">${icon('close',15)}</button></div><div class="modal-body"><div class="modal-msg">${msgHtml}</div></div><div class="modal-foot"><button class="ant-btn" onclick="closeModal()">取消</button><button class="ant-btn ${danger?'ant-btn-danger':'ant-btn-primary'}" onclick="runConfirm()">${okText||'确定'}</button></div></div>`);
+}
+function runConfirm(){ const cb = confirmCb; confirmCb = null; closeModal(); if(cb) cb(); }
+function infoModal(title, msgHtml){
+  openModal(`<div class="modal sm"><div class="modal-head"><h3>${title}</h3><button class="modal-x" aria-label="关闭" onclick="closeModal()">${icon('close',15)}</button></div><div class="modal-body"><div class="modal-msg">${msgHtml}</div></div><div class="modal-foot"><button class="ant-btn ant-btn-primary" onclick="closeModal()">知道了</button></div></div>`);
+}
+function openDrawer(title, bodyHtml, footHtml){
+  document.getElementById('drawerRoot').innerHTML = `<div class="drawer-mask" onclick="closeDrawer()"></div><aside class="drawer" role="dialog" aria-modal="true" aria-label="${title}"><div class="drawer-head"><h3>${title}</h3><button class="modal-x" aria-label="关闭" onclick="closeDrawer()">${icon('close',15)}</button></div><div class="drawer-body">${bodyHtml}</div>${footHtml?`<div class="drawer-foot">${footHtml}</div>`:''}</aside>`;
+}
+function closeDrawer(){ document.getElementById('drawerRoot').innerHTML = ''; }
+function go(path){ location.hash = '#' + path; }
+function refresh(keepScroll=true){
+  const y = window.scrollY;
+  render();
+  if(keepScroll) window.scrollTo(0, y);
+}
+const ORDER_STATUS = {
+  pending_payment:{label:'待付款', tag:'ant-tag-gold'},
+  paid:{label:'待发货', tag:'ant-tag-blue'},
+  shipped:{label:'待收货', tag:'ant-tag-cyan'},
+  completed:{label:'已完成', tag:'ant-tag-green'},
+  cancelled:{label:'已取消', tag:'ant-tag'},
+  refunded:{label:'已退款', tag:'ant-tag-red'}
+};
+function orderStatusTag(o){
+  if(o.status === 'paid' && o.refund && o.refund.status === 'requested') return '<span class="ant-tag ant-tag-red">退款申请中</span>';
+  const m = ORDER_STATUS[o.status];
+  return `<span class="ant-tag ${m.tag}">${m.label}</span>`;
+}
+function refundLabel(o){
+  if(!o.refund) return '—';
+  const map = {requested:'申请中', rejected:'已拒绝', completed:'已完成'};
+  return map[o.refund.status] || '—';
+}
+
+/* ================= 登录页 ================= */
+function loginHTML(){
+  return `<div class="login-page">
+    <div class="login-left">
+      <div class="login-deco d1"></div><div class="login-deco d2"></div><div class="login-deco d3"></div>
+      <div class="ln-logo"><span class="mark">次</span>次元小铺 · 管理后台</div>
+      <div class="ln-main">
+        <h1>把每一件周边<br>送到喜欢它的人手里</h1>
+        <p>面向校园与二次元爱好者的周边商城后台：管理分类、商品与预售截单，处理订单发货与退款审核，查看经营数据。</p>
+        <div class="ln-feats"><span>数据看板</span><span>分类管理</span><span>商品与 SKU</span><span>订单履约</span><span>用户管理</span><span>首页轮播</span></div>
+      </div>
+      <div class="ln-foot">课程设计演示后台 · 全部商品、社团与订单均为虚构示例<br>不接入真实支付与物流 · 图片为内嵌 SVG 占位图</div>
+    </div>
+    <div class="login-right">
+      <div class="login-box">
+        <div class="lb-top"><h2>管理员登录</h2><p>后台账号与前台用户账号隔离，前台令牌不可访问后台接口</p></div>
+        <div class="form-item"><label for="lgUser">用户名</label><input class="ant-input" id="lgUser" placeholder="请输入用户名" value="admin" autocomplete="username"></div>
+        <div class="form-item"><label for="lgPwd">密码</label><input class="ant-input" id="lgPwd" type="password" placeholder="请输入密码" value="Admin@123456" autocomplete="current-password" onkeydown="if(event.key==='Enter')doAdminLogin()"></div>
+        <div class="login-row"><label class="checkbox"><input type="checkbox" checked> 记住登录状态</label><span style="color:var(--text3)">连续失败 5 次锁定 10 分钟</span></div>
+        <button class="ant-btn ant-btn-primary ant-btn-lg ant-btn-block" onclick="doAdminLogin()">登 录</button>
+        <div class="login-tip">演示账号：<b>admin / Admin@123456</b>（超级管理员）或 <b>operator / Operator@123456</b>（运营）<button onclick="fillAdminDemo('admin')">填入超管</button><button onclick="fillAdminDemo('operator')">填入运营</button></div>
+        <div class="login-back"><a href="storefront.html">← 查看前台商城原型</a></div>
+      </div>
+    </div>
+  </div>`;
+}
+function fillAdminDemo(role){
+  document.getElementById('lgUser').value = role;
+  document.getElementById('lgPwd').value = role === 'admin' ? 'Admin@123456' : 'Operator@123456';
+}
+let adminLoginFails = 0;
+function doAdminLogin(){
+  const u = (document.getElementById('lgUser').value||'').trim();
+  const pw = document.getElementById('lgPwd').value||'';
+  if(adminLoginFails >= 5){ toast('连续失败次数过多，请 10 分钟后再试（演示）', 'err'); return; }
+  if(u === 'admin' && pw === 'Admin@123456'){
+    adminLoginFails = 0;
+    state.admin = {username:'admin', displayName:'店主', role:'super_admin'};
+    toast('登录成功，欢迎回来 店主');
+    go('/dashboard');
+    return;
+  }
+  if(u === 'operator' && pw === 'Operator@123456'){
+    adminLoginFails = 0;
+    state.admin = {username:'operator', displayName:'小运营', role:'operator'};
+    toast('登录成功，欢迎回来 小运营');
+    go('/dashboard');
+    return;
+  }
+  adminLoginFails++;
+  if(adminLoginFails >= 5) toast('连续失败 5 次，账号已锁定 10 分钟（演示）', 'err');
+  else toast('用户名或密码错误（演示账号见下方提示）', 'err');
+}
+function doLogout(){
+  confirmDialog('退出登录', '确定退出当前管理员账号并返回登录页吗？', '退出登录', ()=>{ toast('已退出登录'); go('/login'); }, false);
+}
+
+/* ================= 布局外壳 ================= */
+const MENU = [
+  {key:'dashboard', label:'数据看板', path:'/dashboard', icon:'dashboard'},
+  {key:'categories', label:'分类管理', path:'/categories', icon:'category'},
+  {key:'products', label:'商品管理', path:'/products', icon:'box'},
+  {key:'orders', label:'订单管理', path:'/orders', icon:'file'},
+  {key:'customers', label:'用户管理', path:'/customers', icon:'user'},
+  {key:'banners', label:'首页轮播管理', path:'/banners', icon:'picture'}
+];
+const PROTOS = [
+  {p:'/login', label:'A01 后台登录'},
+  {p:'/dashboard', label:'A02 数据看板'},
+  {p:'/categories', label:'A03 分类管理'},
+  {p:'/products', label:'A04 商品列表'},
+  {p:'/products/6/edit', label:'A05 商品编辑（多规格·预售）'},
+  {p:'/products/new', label:'A05 新建商品'},
+  {p:'/orders', label:'A06 订单列表'},
+  {p:'/orders/AC20261222110520', label:'A07 订单详情（退款待审核）'},
+  {p:'/orders/AC20261222182033', label:'A07 订单详情（待发货·预售）'},
+  {p:'/customers', label:'A08 用户管理'},
+  {p:'/banners', label:'A09 首页轮播管理'}
+];
+function activeMenuKey(path){
+  if(path.startsWith('/products')) return 'products';
+  if(path.startsWith('/orders')) return 'orders';
+  if(path.startsWith('/categories')) return 'categories';
+  if(path.startsWith('/customers')) return 'customers';
+  if(path.startsWith('/banners')) return 'banners';
+  return 'dashboard';
+}
+function crumbOf(path){
+  if(path === '/dashboard') return ['首页','数据看板'];
+  if(path === '/categories') return ['首页','分类管理'];
+  if(path === '/products') return ['首页','商品管理','商品列表'];
+  if(path === '/products/new') return ['首页','商品管理','新建商品'];
+  if(/^\/products\/\d+\/edit$/.test(path)) return ['首页','商品管理','编辑商品'];
+  if(path === '/orders') return ['首页','订单管理','订单列表'];
+  if(/^\/orders\/[^/]+$/.test(path)) return ['首页','订单管理','订单详情'];
+  if(path === '/customers') return ['首页','用户管理'];
+  if(path === '/banners') return ['首页','首页轮播管理'];
+  return ['首页','数据看板'];
+}
+function shellHTML(content, path){
+  const active = activeMenuKey(path);
+  const crumb = crumbOf(path);
+  return `<div class="admin-shell">
+    <aside class="sider">
+      <div class="sider-logo"><span class="mark">次</span><span class="txt">次元小铺后台</span></div>
+      <nav class="sider-menu" aria-label="后台主菜单">
+        <div class="menu-label">主模块</div>
+        ${MENU.map(m=>`<a href="#${m.path}" class="${active===m.key?'active':''}" title="${m.label}" ${active===m.key?'aria-current="page"':''}>${icon(m.icon,17)}<span>${m.label}</span></a>`).join('')}
+      </nav>
+      <div class="sider-foot">课程设计演示后台<br>全部数据均为虚构示例</div>
+    </aside>
+    <div class="admin-main">
+      <header class="topbar">
+        <div class="crumb">${crumb.map((c,i)=>`${i?'<span class="sep">/</span>':''}${i===crumb.length-1?`<b>${c}</b>`:`<span>${c}</span>`}`).join('')}</div>
+        <div class="top-right">
+          <label class="proto-pick"><span class="pick-label">原型页面</span><select id="protoSelect" aria-label="原型页面快速跳转"></select></label>
+          <div class="top-admin"><span class="avatar">${state.admin.displayName.slice(0,1)}</span><span>${state.admin.displayName} · ${state.admin.role==='super_admin'?'超级管理员':'运营'}</span></div>
+          <button class="ant-btn ant-btn-link" onclick="doLogout()">${icon('logout',14)} 退出</button>
+        </div>
+      </header>
+      <div class="content">${content}</div>
+    </div>
+  </div>`;
+}
+function syncProtoSelect(){
+  const sel = document.getElementById('protoSelect');
+  if(!sel) return;
+  sel.innerHTML = '<option value="">— 选择原型页面 —</option>' + PROTOS.map(x=>`<option value="${x.p}">${x.label}</option>`).join('');
+  const cur = (location.hash||'').slice(1) || '/dashboard';
+  const found = PROTOS.find(x=>x.p===cur);
+  sel.value = found ? found.p : '';
+  sel.onchange = ()=>{ if(sel.value) go(sel.value); };
+}
+
+/* ================= 数据看板 ================= */
+function setRange(r){ state.range = r; refresh(); }
+function donutSVG(dist){
+  const total = dist.reduce((s,x)=>s+x.count,0);
+  const R = 64, C = 2 * Math.PI * R;
+  let offset = 0;
+  const segs = total ? dist.map(x=>{
+    const len = C * x.count / total;
+    if(!x.count) return '';
+    const el = `<circle cx="86" cy="86" r="${R}" fill="none" stroke="${x.color}" stroke-width="26" stroke-dasharray="${len.toFixed(2)} ${(C-len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 86 86)"/>`;
+    offset += len; return el;
+  }).join('') : '';
+  return `<svg width="172" height="172" viewBox="0 0 172 172" role="img" aria-label="订单状态分布环形图">
+    <circle cx="86" cy="86" r="${R}" fill="none" stroke="#f0f0f0" stroke-width="26"/>
+    ${segs}
+    ${total ? `<text x="86" y="80" text-anchor="middle" font-size="12" fill="rgba(0,0,0,.45)">全部订单</text><text x="86" y="106" text-anchor="middle" font-size="25" font-weight="600" fill="rgba(0,0,0,.88)">${total}</text>` : `<text x="86" y="90" text-anchor="middle" font-size="13" fill="rgba(0,0,0,.45)">暂无订单</text>`}
+  </svg>`;
+}
+function trendSVG(trend){
+  const W = 660, H = 250, padL = 54, padR = 44, padT = 18, padB = 36;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const n = trend.length;
+  const maxS = Math.max(10, ...trend.map(t=>t.sales)) * 1.2;
+  const maxO = Math.max(3, ...trend.map(t=>t.orders)) * 1.35;
+  const xs = trend.map((_,i)=> n === 1 ? padL + pw/2 : padL + i * pw / (n-1));
+  const yS = v => padT + ph - (v / maxS) * ph;
+  const yO = v => padT + ph - (v / maxO) * ph;
+  let grid = '';
+  for(let i=0;i<=4;i++){
+    const y = padT + ph - i * ph / 4;
+    grid += `<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="#f0f0f0" stroke-width="1"/>`;
+    grid += `<text x="${padL-8}" y="${y+4}" text-anchor="end" font-size="11" fill="rgba(0,0,0,.45)">¥${Math.round(maxS*i/4)}</text>`;
+    grid += `<text x="${W-padR+8}" y="${y+4}" font-size="11" fill="rgba(0,0,0,.45)">${Math.round(maxO*i/4)} 单</text>`;
+  }
+  const barW = n === 1 ? 36 : Math.min(20, pw / n * 0.42);
+  const bars = trend.map((t,i)=>`<rect x="${(xs[i]-barW/2).toFixed(1)}" y="${yO(t.orders).toFixed(1)}" width="${barW}" height="${(padT+ph-yO(t.orders)).toFixed(1)}" rx="3" fill="rgba(22,119,255,.18)"/>`).join('');
+  const pts = trend.map((t,i)=>`${xs[i].toFixed(1)},${yS(t.sales).toFixed(1)}`).join(' ');
+  const area = n > 1 ? `<polygon points="${padL},${padT+ph} ${pts} ${xs[n-1]},${padT+ph}" fill="url(#tg)" opacity=".55"/>` : '';
+  const dots = trend.map((t,i)=>`<circle cx="${xs[i].toFixed(1)}" cy="${yS(t.sales).toFixed(1)}" r="${n===1?5:3.6}" fill="#fff" stroke="#1677ff" stroke-width="2"/>`).join('');
+  const labels = trend.map((t,i)=>{
+    const show = n <= 8 || i % 2 === 0 || i === n-1;
+    if(!show) return '';
+    return `<text x="${xs[i].toFixed(1)}" y="${H-12}" text-anchor="middle" font-size="11" fill="rgba(0,0,0,.45)">${t.label}</text>`;
+  }).join('');
+  const valLabel = n === 1 ? `<text x="${xs[0].toFixed(1)}" y="${(yS(trend[0].sales)-12).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="600" fill="#1677ff">¥${trend[0].sales}</text>` : '';
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="销售趋势折线图">
+    <defs><linearGradient id="tg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1677ff" stop-opacity=".28"/><stop offset="1" stop-color="#1677ff" stop-opacity="0"/></linearGradient></defs>
+    ${grid}${bars}${area}
+    <polyline points="${pts}" fill="none" stroke="#1677ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    ${dots}${valLabel}${labels}
+  </svg>`;
+}
+function dashboardHTML(){
+  const d = DASH_DATA[state.range];
+  const rangeLabel = state.range === 'today' ? '今日' : state.range === '7d' ? '近 7 天' : '近 30 天';
+  const onSale = state.products.filter(p=>p.status==='on_sale').length;
+  const draft = state.products.filter(p=>p.status==='draft').length;
+  const offSale = state.products.filter(p=>p.status==='off_sale').length;
+  const paidOrders = state.orders.filter(o=>o.status==='paid');
+  const refundReq = state.orders.filter(o=>o.refund && o.refund.status==='requested' && o.status==='paid');
+  const dist = [
+    {key:'pending_payment', label:'待付款', color:'#faad14'},
+    {key:'paid', label:'待发货', color:'#1677ff'},
+    {key:'shipped', label:'待收货', color:'#13c2c2'},
+    {key:'completed', label:'已完成', color:'#52c41a'},
+    {key:'cancelled', label:'已取消', color:'#bfbfbf'},
+    {key:'refunded', label:'已退款', color:'#ff4d4f'}
+  ].map(x=>({...x, count: state.orders.filter(o=>o.status===x.key).length}));
+  const distTotal = state.orders.length;
+  const recent = [...state.orders].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,5);
+  const lowItems = [];
+  state.products.forEach(p=>{ if(p.status==='draft') return; p.skuRows.forEach(s=>{ if(!s.unlimited && s.stock <= 5) lowItems.push({p, s}); }); });
+  const rangeBtns = [{k:'today',l:'今日'},{k:'7d',l:'近 7 天'},{k:'30d',l:'近 30 天'}];
+  return `<div class="page-title">
+    <div><h1>数据看板</h1><p>${rangeLabel}经营概览 · 自然日统计（Asia/Shanghai）· 数据为虚构示例</p></div>
+    <div class="segmented" role="tablist">${rangeBtns.map(b=>`<button class="${state.range===b.k?'active':''}" onclick="setRange('${b.k}')">${b.l}</button>`).join('')}</div>
+  </div>
+  <div class="stat-grid">
+    <div class="stat-card"><div class="st-ico">${icon('box',20)}</div><div class="st-title">商品数</div><div class="st-value">${state.products.length}</div><div class="st-foot">在售 ${onSale} · 草稿 ${draft} · 已下架 ${offSale}</div></div>
+    <div class="stat-card"><div class="st-ico purple">${icon('file',20)}</div><div class="st-title">订单数 <span style="color:var(--text3);font-weight:400">· ${rangeLabel}</span></div><div class="st-value">${d.orders}</div><div class="st-foot">支付成功且当前非退款/取消的订单</div></div>
+    <div class="stat-card"><div class="st-ico green">${icon('wallet',20)}</div><div class="st-title">销售额 <span style="color:var(--text3);font-weight:400">· ${rangeLabel}</span></div><div class="st-value"><small>¥</small>${d.sales.toLocaleString('zh-CN')}<small>.00</small></div><div class="st-foot">支付成功订单实付合计 · 不含已退款</div></div>
+    <div class="stat-card"><div class="st-ico orange">${icon('bell',20)}</div><div class="st-title">待处理</div><div class="st-value">${paidOrders.length}</div><div class="st-foot">待发货订单（含退款申请中）· 其中退款待审核 <a href="#/orders?tab=refund">${refundReq.length}</a></div></div>
+  </div>
+  <div class="dash-row">
+    <div class="ant-card" style="margin-bottom:0">
+      <div class="ant-card-head"><h3>销售趋势</h3><div class="extra"><span class="chart-legend"><span><i style="background:#1677ff"></i>销售额（元）</span><span><i style="background:rgba(22,119,255,.25)"></i>支付订单数（单）</span></span></div></div>
+      <div class="ant-card-body">${trendSVG(d.trend)}</div>
+    </div>
+    <div class="ant-card" style="margin-bottom:0">
+      <div class="ant-card-head"><h3>订单状态分布</h3><span style="font-size:12px;color:var(--text3)">当前全部订单</span></div>
+      <div class="ant-card-body">
+        <div class="donut-wrap">
+          ${donutSVG(dist)}
+          <div class="donut-legend">
+            ${dist.map(x=>`<div class="dl"><span class="nm"><i style="background:${x.color}"></i>${x.label}<b>${x.count}</b></span><span>${distTotal?Math.round(x.count/distTotal*100):0}%</span></div>`).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="dash-row2">
+    <div class="ant-card" style="margin-bottom:0">
+      <div class="ant-card-head"><h3>最近订单</h3><a href="#/orders" style="font-size:13px">查看全部 ${icon('right',12)}</a></div>
+      <div class="ant-card-body" style="padding:4px 10px 10px">
+        ${recent.length ? `<table class="mini-table"><thead><tr><th>订单号</th><th>买家</th><th>实付</th><th>状态</th><th>下单时间</th></tr></thead><tbody>
+          ${recent.map(o=>`<tr onclick="go('/orders/${o.no}')"><td class="mono">${o.no}</td><td>${o.buyer}</td><td>${money(o.total)}</td><td>${orderStatusTag(o)}</td><td>${o.createdAt.slice(5,16)}</td></tr>`).join('')}
+        </tbody></table>` : '<div class="dash-empty">暂无订单</div>'}
+      </div>
+    </div>
+    <div class="ant-card" style="margin-bottom:0">
+      <div class="ant-card-head"><h3>库存提醒 <span style="font-size:12px;color:var(--text3);font-weight:400">阈值 ≤ 5 件</span></h3><a href="#/products" style="font-size:13px">商品管理 ${icon('right',12)}</a></div>
+      <div class="ant-card-body low-list">
+        ${lowItems.length ? lowItems.map(x=>`<div class="ll-item">
+          <img src="${x.p.img}" alt="${x.p.title} 占位图">
+          <div class="ll-main"><b>${x.p.title}</b><span>${x.s.spec} · ${x.p.mode==='presale'?'预售':'现货'}</span></div>
+          ${x.s.stock === 0 ? '<span class="ant-tag ant-tag-red">已售罄</span>' : `<span class="ant-tag ant-tag-orange">仅剩 ${x.s.stock} 件</span>`}
+          <a href="#/products/${x.p.id}/edit" style="font-size:13px">去调整</a>
+        </div>`).join('') : '<div class="dash-empty">暂无低库存或售罄商品</div>'}
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ================= 分类管理 ================= */
+function toggleCategory(id){
+  const c = state.categories.find(x=>x.id===id); if(!c) return;
+  c.active = !c.active;
+  toast(c.active ? `已启用分类「${c.name}」，前台入口与筛选恢复展示` : `已停用分类「${c.name}」，前台入口与筛选隐藏，商品状态不变`);
+  refresh();
+}
+function openCategoryModal(id){
+  const c = id ? state.categories.find(x=>x.id===id) : null;
+  openModal(`<div class="modal"><div class="modal-head"><h3>${c?'编辑分类':'新增分类'}</h3><button class="modal-x" aria-label="关闭" onclick="closeModal()">${icon('close',15)}</button></div>
+    <div class="modal-body">
+      <div class="ant-alert ant-alert-info" style="margin-bottom:14px">${icon('info',15)}<span>分类为一级平铺结构，不支持父子层级；分类名称全局唯一，最多 30 字。</span></div>
+      <div class="form-item" id="catRowName"><label><span class="req">*</span>分类名称</label><input class="ant-input" id="catName" maxlength="30" placeholder="如：徽章挂件" value="${c?esc(c.name):''}"><div class="hint">启用后展示在首页分类入口、周边商城筛选与商品编辑页下拉</div></div>
+      <div class="form-item"><label for="catSort">排序值</label><input class="ant-input" id="catSort" type="number" min="0" max="9999" value="${c?c.sortOrder:''}" placeholder="0–9999，数值越小越靠前"><div class="hint">首页分类入口与前台筛选按排序值升序、ID 升序排列</div></div>
+      <div class="form-item"><label class="checkbox"><input type="checkbox" id="catActive" ${!c || c.active?'checked':''}> 启用分类（前台可见）</label></div>
+    </div>
+    <div class="modal-foot"><button class="ant-btn" onclick="closeModal()">取消</button><button class="ant-btn ant-btn-primary" onclick="saveCategory(${c?c.id:'null'})">保存</button></div></div>`);
+}
+function saveCategory(id){
+  const name = (document.getElementById('catName').value||'').trim();
+  const sortRaw = document.getElementById('catSort').value;
+  const active = document.getElementById('catActive').checked;
+  const row = document.getElementById('catRowName');
+  const input = document.getElementById('catName');
+  row.classList.remove('has-err');
+  if(!name){ row.classList.add('has-err'); input.classList.add('err'); if(!row.querySelector('.err-tip')){ row.insertAdjacentHTML('beforeend','<div class="err-tip">请输入分类名称</div>'); } row.querySelector('.err-tip').style.display='block'; input.focus(); return; }
+  if(state.categories.some(c=>c.name === name && c.id !== id)){ toast(`分类名称「${name}」已存在，请换一个`, 'err'); return; }
+  const sortOrder = sortRaw === '' ? 0 : Number(sortRaw);
+  if(!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999){ toast('排序值须为 0–9999 的整数', 'err'); return; }
+  if(id){
+    const c = state.categories.find(x=>x.id===id); if(!c) return;
+    Object.assign(c, {name, sortOrder, active});
+    toast('分类已更新');
+  } else {
+    const nid = state.categories.reduce((m,x)=>Math.max(m,x.id),0) + 1;
+    state.categories.push({id:nid, name, sortOrder, active, createdAt:'2026-12-23 14:10'});
+    toast('分类已新增');
+  }
+  closeModal(); refresh();
+}
+function delCategory(id){
+  const c = state.categories.find(x=>x.id===id); if(!c) return;
+  const n = csProductCount(c.id);
+  if(n > 0){ infoModal('无法删除分类', `分类「<b>${esc(c.name)}</b>」下还有 <b>${n}</b> 个商品（含草稿与已下架商品），请先将这些商品移到其他分类或删除后再删除分类。`); return; }
+  confirmDialog('删除分类', `确定删除分类「<b>${esc(c.name)}</b>」吗？删除后不可恢复，前台对应入口与筛选将移除。`, '删除', ()=>{ state.categories = state.categories.filter(x=>x.id!==id); toast('分类已删除'); refresh(); }, true);
+}
+function categoriesHTML(){
+  const rows = [...state.categories].sort((a,b)=> a.sortOrder - b.sortOrder || a.id - b.id).map(c=>{
+    const st = csProductCount(c.id);
+    return `<tr>
+      <td><b style="font-weight:500">${esc(c.name)}</b></td>
+      <td class="mono">${c.sortOrder}</td>
+      <td><span class="switch-wrap"><button class="ant-switch ${c.active?'on':''}" role="switch" aria-checked="${c.active}" aria-label="${c.active?'停用':'启用'}分类 ${esc(c.name)}" onclick="toggleCategory(${c.id})"></button>${c.active?'<span><span class="dot green"></span>启用</span>':'<span><span class="dot gray"></span>停用</span>'}</span></td>
+      <td><a href="#/products" onclick="state.productQuery={kw:'',cat:${c.id},status:'',mode:'',page:1}">${st} 个</a></td>
+      <td class="mono" style="color:var(--text2)">${c.createdAt}</td>
+      <td><div class="ops"><button class="ant-btn ant-btn-link" onclick="openCategoryModal(${c.id})">编辑</button><button class="ant-btn ant-btn-link danger" onclick="delCategory(${c.id})">删除</button></div></td>
+    </tr>`;
+  }).join('');
+  return `<div class="page-title">
+    <div><h1>分类管理</h1><p>维护一级平铺分类：名称、排序与启停。停用后前台入口隐藏，但不会改变该分类下商品的状态</p></div>
+    <button class="ant-btn ant-btn-primary" onclick="openCategoryModal()">${icon('plus',15)} 新增分类</button>
+  </div>
+  <div class="ant-alert ant-alert-info">${icon('info',15)}<span>分类为一级平铺（无父子层级），名称全局唯一；被商品（含草稿、已下架）引用的分类不可删除。种子默认 5 个分类：同人本、徽章挂件、色纸立牌、毛绒玩偶、其他周边。</span></div>
+  <div class="ant-card">
+    <div class="ant-card-head"><h3>分类列表</h3><span style="font-size:13px;color:var(--text3)">共 ${state.categories.length} 个分类</span></div>
+    <div class="table-wrap"><table class="ant-table">
+      <thead><tr><th>分类名称</th><th>排序值</th><th>状态</th><th>商品数</th><th>创建时间</th><th style="width:150px">操作</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </div>`;
+}
+
+/* ================= 商品管理 · 列表 ================= */
+function nowStr(){
+  const d = new Date();
+  const p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function applyProductFilter(){
+  state.productQuery.kw = (document.getElementById('pfKw').value||'').trim();
+  state.productQuery.cat = document.getElementById('pfCat').value;
+  state.productQuery.status = document.getElementById('pfStatus').value;
+  state.productQuery.mode = document.getElementById('pfMode').value;
+  state.productQuery.page = 1;
+  refresh();
+}
+function resetProductFilter(){
+  state.productQuery = {kw:'',cat:'',status:'',mode:'',page:1};
+  refresh();
+}
+function productPage(n){ state.productQuery.page = n; refresh(false); window.scrollTo({top:0,behavior:'smooth'}); }
+function toggleProductStatus(id){
+  const p = findP(id); if(!p) return;
+  if(p.status === 'on_sale'){
+    confirmDialog('下架商品', `确定下架「<b>${esc(p.title)}</b>」吗？下架后前台商城不再展示，购物车中的对应商品会变为失效。`, '确认下架', ()=>{ p.status='off_sale'; p.updatedAt=nowStr(); toast('商品已下架'); refresh(); }, true);
+    return;
+  }
+  if(p.mode === 'presale' && (!p.preEnd || new Date(p.preEnd).getTime() <= Date.now())){
+    infoModal('上架校验未通过', `预售商品「<b>${esc(p.title)}</b>」的截单时间（${p.preEnd?fmtDT(p.preEnd):'未设置'}）须晚于当前时刻。请先进入编辑页把截单时间调整为未来时间后再上架。`);
+    return;
+  }
+  if(!p.images || !p.images.length){ infoModal('上架校验未通过', '上架前至少需要 1 张商品图片，请先进入编辑页补充图片。'); return; }
+  if(!p.skuRows || !p.skuRows.length){ infoModal('上架校验未通过', '上架前至少需要 1 个启用的 SKU，请先进入编辑页完善规格。'); return; }
+  confirmDialog('上架商品', `确定上架「<b>${esc(p.title)}</b>」吗？上架后前台商城可见并可购买。`, '确认上架', ()=>{ p.status='on_sale'; p.updatedAt=nowStr(); toast('商品已上架'); refresh(); }, false);
+}
+function delProduct(id){
+  const p = findP(id); if(!p) return;
+  if(p.status !== 'draft'){ infoModal('无法删除商品', '仅草稿状态的商品允许删除；在售或已下架商品请先下架并确认无订单引用。'); return; }
+  confirmDialog('删除商品', `确定删除草稿商品「<b>${esc(p.title)}</b>」吗？删除后不可恢复。`, '删除', ()=>{ state.products = state.products.filter(x=>x.id!==id); toast('商品已删除'); refresh(); }, true);
+}
+function productsHTML(){
+  const q = state.productQuery;
+  let list = state.products.filter(p=>{
+    const kw = q.kw.trim().toLowerCase();
+    const okKw = !kw || (p.title + ' ' + p.subtitle + ' ' + p.studio).toLowerCase().includes(kw);
+    const okCat = !q.cat || p.cat === Number(q.cat);
+    const okStatus = !q.status || p.status === q.status;
+    const okMode = !q.mode || p.mode === q.mode;
+    return okKw && okCat && okStatus && okMode;
+  }).sort((a,b)=>a.id-b.id);
+  const total = list.length, size = 8, pages = Math.max(1, Math.ceil(total/size));
+  const page = Math.min(Math.max(1, q.page), pages);
+  const rows = list.slice((page-1)*size, page*size).map(p=>{
+    const ended = isPresaleEnded(p);
+    const minPrice = Math.min(...p.skuRows.map(s=>s.price));
+    let stockCell = '';
+    if(p.unlimited) stockCell = '<span class="ant-tag ant-tag-cyan">不限</span>';
+    else if(p.stock === 0) stockCell = '<span class="ant-tag ant-tag-red">已售罄</span>';
+    else if(p.stock <= 5) stockCell = `<span style="color:#d46b08">${p.stock}</span> <span class="ant-tag ant-tag-orange">低库存</span>`;
+    else stockCell = `${p.stock}`;
+    const statusTag = p.status === 'on_sale' ? '<span class="dot green"></span>在售' : p.status === 'off_sale' ? '<span class="dot gray"></span>已下架' : '<span class="dot orange"></span>草稿';
+    return `<tr>
+      <td><img class="thumb" src="${p.img}" alt="${esc(p.title)} 占位图"></td>
+      <td><div class="cell-title">${esc(p.title)}</div><div class="cell-sub">${esc(p.subtitle)}</div></td>
+      <td>${catName(p.cat)}</td>
+      <td>${p.mode === 'presale' ? `<span class="ant-tag ant-tag-blue">预售</span>${ended?' <span class="ant-tag ant-tag-red">已截单</span>':''}<div class="cell-sub" style="margin-top:3px">截单 ${fmtDT(p.preEnd)}</div>` : '<span class="ant-tag ant-tag-green">现货</span>'}</td>
+      <td class="mono">${money(minPrice)}${p.skuRows.length>1?' 起':''}</td>
+      <td>${stockCell}</td>
+      <td class="mono">${p.sold}</td>
+      <td>${statusTag}</td>
+      <td class="mono" style="color:var(--text2);font-size:13px">${p.updatedAt}</td>
+      <td><div class="ops">
+        <a href="#/products/${p.id}/edit">编辑</a>
+        <button class="ant-btn ant-btn-link" onclick="toggleProductStatus(${p.id})">${p.status==='on_sale'?'下架':'上架'}</button>
+        ${p.status==='draft' ? `<button class="ant-btn ant-btn-link danger" onclick="delProduct(${p.id})">删除</button>` : ''}
+      </div></td>
+    </tr>`;
+  }).join('');
+  return `<div class="page-title">
+    <div><h1>商品管理</h1><p>维护商品信息、预售截单与规格 SKU；支持按分类、状态、售卖方式筛选</p></div>
+    <button class="ant-btn ant-btn-primary" onclick="go('/products/new')">${icon('plus',15)} 新增商品</button>
+  </div>
+  <div class="ant-card">
+    <div class="ant-card-body" style="padding-bottom:12px">
+      <div class="toolbar">
+        <div class="field"><label for="pfKw">关键词</label><input class="ant-input" id="pfKw" placeholder="标题 / 社团" value="${esc(q.kw)}" style="width:190px" onkeydown="if(event.key==='Enter')applyProductFilter()"></div>
+        <div class="field"><label for="pfCat">分类</label><select class="ant-select" id="pfCat" style="width:130px"><option value="">全部分类</option>${state.categories.map(c=>`<option value="${c.id}" ${String(c.id)===String(q.cat)?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="pfStatus">状态</label><select class="ant-select" id="pfStatus" style="width:120px"><option value="">全部状态</option><option value="on_sale" ${q.status==='on_sale'?'selected':''}>在售</option><option value="off_sale" ${q.status==='off_sale'?'selected':''}>已下架</option><option value="draft" ${q.status==='draft'?'selected':''}>草稿</option></select></div>
+        <div class="field"><label for="pfMode">售卖方式</label><select class="ant-select" id="pfMode" style="width:120px"><option value="">全部方式</option><option value="presale" ${q.mode==='presale'?'selected':''}>预售</option><option value="in_stock" ${q.mode==='in_stock'?'selected':''}>现货</option></select></div>
+        <button class="ant-btn ant-btn-primary" onclick="applyProductFilter()">${icon('search',14)} 查询</button>
+        <button class="ant-btn" onclick="resetProductFilter()">重置</button>
+      </div>
+    </div>
+    <div class="table-wrap"><table class="ant-table">
+      <thead><tr><th>封面</th><th>商品名称</th><th>分类</th><th>售卖方式</th><th>价格</th><th>库存</th><th>销量</th><th>状态</th><th>更新时间</th><th style="width:170px">操作</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="10"><div class="empty"><div class="e-ico">${icon('box',26)}</div><b>没有符合条件的商品</b><span>试试调整筛选条件</span></div></td></tr>`}</tbody>
+    </table></div>
+    ${total ? `<div class="pager"><span>共 ${total} 条</span><button ${page<=1?'disabled':''} onclick="productPage(${page-1})">${icon('left',13)}</button>${Array.from({length:pages},(_,i)=>`<button class="${page===i+1?'active':''}" onclick="productPage(${i+1})">${i+1}</button>`).join('')}<button ${page>=pages?'disabled':''} onclick="productPage(${page+1})">${icon('right',13)}</button></div>` : ''}
+  </div>`;
+}
+/* ================= 商品管理 · 新建 / 编辑 ================= */
+let editCtx = {isNew:false, id:null, images:[], p:null};
+function mdLite(t){
+  let s = esc(t || '');
+  if(!s.trim()) return '<p class="ph">预览区域：在左侧输入商品详情后实时预览（仅演示基础 Markdown）</p>';
+  s = s.replace(/^#{2,3} (.*)$/gm, '<h3>$1</h3>');
+  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/^- (.*)$/gm, '• $1');
+  return s.split(/\n{2,}/).map(b=>{
+    b = b.trim(); if(!b) return '';
+    if(b.startsWith('<h3>')) return b;
+    return `<p>${b.replace(/\n/g,'<br>')}</p>`;
+  }).join('');
+}
+function updateMdPreview(){
+  const t = document.getElementById('peDesc').value;
+  document.getElementById('peMdPreview').innerHTML = mdLite(t);
+}
+function togglePresaleFields(mode){
+  document.getElementById('pePresale').style.display = mode === 'presale' ? 'block' : 'none';
+  const el = document.getElementById('sideMode'); if(el) el.textContent = mode === 'presale' ? '预售' : '现货';
+}
+function editImagesHTML(){
+  const imgs = editCtx.images;
+  return imgs.map((src,i)=>`<div class="img-item ${i===0?'cover':''}">
+    <img src="${src}" alt="商品图 ${i+1}（占位图）">
+    ${i===0?'<span class="img-badge">封面</span>':''}
+    <div class="img-ops">${i>0?`<button type="button" onclick="editSetCover(${i})">设为封面</button>`:''}<button type="button" class="danger" onclick="editRemoveImg(${i})">删除</button></div>
+  </div>`).join('') + (imgs.length < 10 ? `<button class="add-img" type="button" onclick="editAddImg()">${icon('plus',20)}<span>添加占位图</span><span style="font-size:11px">${imgs.length}/10</span></button>` : '');
+}
+function refreshEditImages(){ const g = document.getElementById('peImgGrid'); if(g) g.innerHTML = editImagesHTML(); }
+function editAddImg(){
+  if(editCtx.images.length >= 10){ toast('最多 10 张商品图片','warn'); return; }
+  const cat = Number((document.getElementById('peCat')||{}).value || 1);
+  editCtx.images.push(art(cat, editCtx.images.length % 4));
+  refreshEditImages();
+}
+function editRemoveImg(i){ editCtx.images.splice(i,1); refreshEditImages(); }
+function editSetCover(i){ const x = editCtx.images.splice(i,1)[0]; editCtx.images.unshift(x); refreshEditImages(); }
+function skuRowHTML(s, idx){
+  return `<tr class="sku-row">
+    <td><input class="ant-input sku-spec" value="${esc(s?s.spec:'默认规格')}" aria-label="规格名称"></td>
+    <td><input class="ant-input sku-price" type="number" min="0.01" max="99999.99" step="0.01" value="${s?s.price:''}" placeholder="0.01–99999.99" aria-label="价格（元）"></td>
+    <td><input class="ant-input sku-orig" type="number" min="0" step="0.01" value="${s&&s.origPrice?s.origPrice:''}" placeholder="选填" aria-label="划线价（元）"></td>
+    <td><input class="ant-input sku-stock" type="number" min="0" max="999999" step="1" value="${s?s.stock:0}" ${s&&s.unlimited?'disabled':''} aria-label="库存"></td>
+    <td style="text-align:center"><input type="checkbox" class="sku-unlimited" ${s&&s.unlimited?'checked':''} onchange="toggleSkuUnlimited(this)" aria-label="不限库存" style="accent-color:var(--primary);width:15px;height:15px"></td>
+    <td><button type="button" class="ant-btn ant-btn-link danger" onclick="this.closest('tr').remove()">移除</button></td>
+  </tr>`;
+}
+function toggleSkuUnlimited(cb){
+  const row = cb.closest('tr'); const stock = row.querySelector('.sku-stock');
+  stock.disabled = cb.checked; if(cb.checked) stock.value = 0;
+}
+function addSkuRow(){
+  const body = document.querySelector('#peSkuTable tbody');
+  if(!body){ return; }
+  if(body.querySelectorAll('.sku-row').length >= 100){ toast('SKU 总数不能超过 100 行','warn'); return; }
+  body.insertAdjacentHTML('beforeend', skuRowHTML({spec:'默认规格',price:'',origPrice:'',stock:0,unlimited:false}));
+}
+function cancelEdit(){ go('/products'); }
+function saveProduct(publish){
+  const title = (document.getElementById('peTitle').value||'').trim();
+  const sub = (document.getElementById('peSub').value||'').trim();
+  const studio = (document.getElementById('peStudio').value||'').trim();
+  const cat = Number(document.getElementById('peCat').value);
+  const mode = document.querySelector('input[name="peMode"]:checked').value;
+  const preEnd = (document.getElementById('pePreEnd').value||'');
+  const shipDate = (document.getElementById('peShip').value||'');
+  const desc = document.getElementById('peDesc').value||'';
+  const featured = document.getElementById('peFeatured').checked;
+  const sort = Number(document.getElementById('peSort').value||0);
+  if(!title){ toast('请填写商品标题（1–60 字）','err'); document.getElementById('peTitle').focus(); return; }
+  if(title.length > 60){ toast('商品标题最长 60 字','err'); return; }
+  if(!cat){ toast('请选择所属分类','err'); return; }
+  if(mode === 'presale'){
+    if(!preEnd){ toast('预售商品必须填写截单时间','err'); document.getElementById('pePreEnd').focus(); return; }
+    if(!shipDate){ toast('预售商品必须填写预计发货日期','err'); document.getElementById('peShip').focus(); return; }
+    const end = new Date(preEnd);
+    const minShip = new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1);
+    const shipD = new Date(shipDate + 'T00:00:00');
+    if(shipD < minShip){ toast('预计发货日期不得早于截单日期的次日','err'); return; }
+    if(publish && end.getTime() <= Date.now()){ toast('上架时截单时间须晚于当前时刻，请调整截单时间','err'); return; }
+  }
+  if(publish && editCtx.images.length === 0){ toast('上架前至少需要 1 张商品图片','err'); return; }
+  const rows = [...document.querySelectorAll('#peSkuTable .sku-row')];
+  const skuRows = rows.map(r=>({
+    spec: (r.querySelector('.sku-spec').value||'').trim() || '默认规格',
+    price: Number(r.querySelector('.sku-price').value),
+    origPrice: Number(r.querySelector('.sku-orig').value) || 0,
+    stock: Number(r.querySelector('.sku-stock').value) || 0,
+    unlimited: r.querySelector('.sku-unlimited').checked
+  }));
+  if(!skuRows.length){ toast('至少需要保留 1 个 SKU','err'); return; }
+  const bad = skuRows.find(s=>!(s.price >= 0.01 && s.price <= 99999.99));
+  if(bad){ toast('请填写合法的 SKU 价格（0.01–99999.99 元）','err'); return; }
+  const badOrig = skuRows.find(s=>s.origPrice && s.origPrice <= s.price);
+  if(badOrig){ toast('划线价须大于对应 SKU 价格','err'); return; }
+  if(!Number.isInteger(sort) || sort < 0 || sort > 9999){ toast('排序权重须为 0–9999 的整数','err'); return; }
+  const base = Math.min(...skuRows.map(s=>s.price));
+  const unlimited = skuRows.every(s=>s.unlimited);
+  const totalStock = skuRows.filter(s=>!s.unlimited).reduce((a,s)=>a+s.stock,0);
+  if(editCtx.isNew){
+    const nid = Math.max(0, ...state.products.map(x=>x.id)) + 1;
+    const specs = [{name:'规格', opts:[...new Set(skuRows.map(s=>s.spec))]}];
+    state.products.push({
+      id:nid, cat, title, subtitle:sub, studio:studio || '虚构社团', mode, base, stock:totalStock, unlimited, sold:0,
+      status: publish ? 'on_sale' : 'draft', preEnd: mode === 'presale' ? preEnd : '', shipDate: mode === 'presale' ? shipDate : '',
+      updatedAt:nowStr(), createdAt:nowStr(), featured, sort, type:'同人制品',
+      img: editCtx.images[0] || art(cat,0), images:[...editCtx.images], desc, specs, skuRows
+    });
+    toast(publish ? '商品已保存并上架' : '已保存为草稿（上架前请补全图片并检查校验项）');
+  } else {
+    const p = editCtx.p;
+    Object.assign(p, {
+      cat, title, subtitle:sub, studio: studio || p.studio, mode, base, stock:totalStock, unlimited, skuRows, desc,
+      preEnd: mode === 'presale' ? preEnd : '', shipDate: mode === 'presale' ? shipDate : '',
+      updatedAt:nowStr(), featured, sort, images:[...editCtx.images], img: editCtx.images[0] || p.img
+    });
+    if(publish) p.status = 'on_sale';
+    toast(publish ? '商品已保存并上架' : '商品已保存');
+  }
+  go('/products');
+}
+function productEditHTML(idOrNew){
+  const isNew = ROUTE.path === '/products/new';
+  let p;
+  if(isNew){
+    p = {
+      id:null, cat:1, title:'', subtitle:'', studio:'', mode:'in_stock', base:'', stock:0, sold:0, status:'draft',
+      preEnd:'', shipDate:'', desc:'', featured:false, sort:0, type:'同人制品',
+      specs:[{name:'规格',opts:['默认']}], skuRows:[{spec:'默认规格',price:'',origPrice:'',stock:0,unlimited:false}], images:[]
+    };
+  } else {
+    p = findP(idOrNew);
+    if(!p) return `<div class="ant-card"><div class="ant-card-body"><div class="empty"><div class="e-ico">${icon('box',26)}</div><b>商品不存在</b><span>可能已被删除，请返回商品列表</span><div style="margin-top:12px"><a class="ant-btn" href="#/products">返回商品列表</a></div></div></div></div>`;
+  }
+  editCtx = {isNew, id:p.id, images: isNew ? [] : [...p.images], p};
+  const st = isNew ? '草稿（未保存）' : p.status === 'on_sale' ? '在售' : p.status === 'off_sale' ? '已下架' : '草稿';
+  const skuCount = p.skuRows.length;
+  return `<div class="page-title">
+    <div><a href="#/products" style="font-size:13px;display:inline-flex;align-items:center;gap:4px;margin-bottom:6px">${icon('arrowLeft',13)} 返回商品列表</a>
+      <h1>${isNew ? '新增商品' : '编辑商品'}</h1><p>${isNew ? '新建商品默认保存为草稿，补全图片与 SKU 后再上架' : '修改商品信息、预售截单与规格 SKU；保存后前台同步生效'}</p></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      ${!isNew ? `<span class="ant-tag ${p.status==='on_sale'?'ant-tag-green':p.status==='off_sale'?'ant-tag':'ant-tag-gold'}">${st}</span>` : '<span class="ant-tag ant-tag-gold">新建</span>'}
+      ${!isNew && p.mode === 'presale' && isPresaleEnded(p) ? '<span class="ant-tag ant-tag-red">已截单</span>' : ''}
+      <span style="font-size:12.5px;color:var(--text3)">商品 ID：${isNew ? '保存后生成' : '#'+p.id}</span>
+    </div>
+  </div>
+  <div class="edit-layout">
+    <div>
+      <div class="ant-card">
+        <div class="ant-card-head"><h3>基本信息</h3></div>
+        <div class="ant-card-body">
+          <div class="form-grid">
+            <div class="form-item full"><label for="peTitle"><span class="req">*</span>商品标题</label><input class="ant-input" id="peTitle" maxlength="60" value="${esc(p.title)}" placeholder="1–60 字，如：「星海旅人」星野 亚克力立牌"></div>
+            <div class="form-item"><label for="peSub">副标题</label><input class="ant-input" id="peSub" maxlength="100" value="${esc(p.subtitle)}" placeholder="卖点 / 规格摘要，≤100 字"></div>
+            <div class="form-item"><label for="peStudio">所属社团</label><input class="ant-input" id="peStudio" maxlength="50" value="${esc(p.studio)}" placeholder="虚构社团名（如：星屑社）"></div>
+            <div class="form-item"><label for="peCat"><span class="req">*</span>所属分类</label><select class="ant-select" id="peCat" onchange="document.getElementById('sideCat').textContent=this.options[this.selectedIndex].text">${state.categories.filter(c=>c.active || c.id===p.cat).map(c=>`<option value="${c.id}" ${c.id===p.cat?'selected':''}>${esc(c.name)}</option>`).join('')}</select><div class="hint">仅可选择启用中的一级分类；停用分类不可上架新商品</div></div>
+            <div class="form-item"><label>商品类型</label><div class="radio-group"><label><input type="radio" name="peType" value="同人制品" checked> 同人制品</label><label><input type="radio" name="peType" value="原创周边"> 原创周边</label></div></div>
+            <div class="form-item full"><label>售卖方式</label><div class="radio-group">
+              <label><input type="radio" name="peMode" value="in_stock" ${p.mode==='in_stock'?'checked':''} onchange="togglePresaleFields(this.value)"> 现货</label>
+              <label><input type="radio" name="peMode" value="presale" ${p.mode==='presale'?'checked':''} onchange="togglePresaleFields(this.value)"> 预售（全款预售，需填写截单时间与预计发货日期）</label>
+            </div></div>
+          </div>
+          <div class="presale-block" id="pePresale" style="${p.mode==='presale'?'':'display:none'}">
+            <div class="pb-title">${icon('clock',14)} 预售设置</div>
+            <div class="form-grid">
+              <div class="form-item"><label for="pePreEnd">截单时间（精确到分钟）</label><input class="ant-input" id="pePreEnd" type="datetime-local" value="${p.preEnd||''}"><div class="hint">新建须晚于当前时刻；编辑时可改为过去时间即提前截单；重新上架时须为未来时间。</div></div>
+              <div class="form-item"><label for="peShip">预计发货日期</label><input class="ant-input" id="peShip" type="date" value="${p.shipDate||''}"><div class="hint">不得早于截单所在自然日的次日；新建 / 修改时不得早于明天。</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ant-card">
+        <div class="ant-card-head"><h3>商品图片</h3><span style="font-size:12.5px;color:var(--text3)">1–10 张 · 首张为封面 · 上架至少 1 张</span></div>
+        <div class="ant-card-body">
+          <div class="img-grid" id="peImgGrid">${editImagesHTML()}</div>
+          <div class="hint" style="font-size:12px;color:var(--text3);margin-top:10px;line-height:1.7">演示环境使用内嵌 SVG 占位图代替文件上传；点击「添加占位图」可追加图片，可设为封面或删除。</div>
+        </div>
+      </div>
+
+      <div class="ant-card">
+        <div class="ant-card-head"><h3>商品详情</h3><span style="font-size:12.5px;color:var(--text3)">Markdown · ≤20000 字 · 前台渲染做白名单过滤</span></div>
+        <div class="ant-card-body">
+          <div class="md-wrap">
+            <textarea class="ant-input" id="peDesc" style="min-height:220px" maxlength="20000" placeholder="支持 ## 标题、**加粗**、- 列表 等基础 Markdown" oninput="updateMdPreview()">${esc(p.desc)}</textarea>
+            <div class="md-preview" id="peMdPreview" aria-label="商品详情预览">${mdLite(p.desc)}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ant-card">
+        <div class="ant-card-head"><h3>规格与 SKU</h3><span style="font-size:12.5px;color:var(--text3)">当前 ${skuCount} 个 SKU · 最多 100 个</span></div>
+        <div class="ant-card-body">
+          <div class="spec-chips">
+            ${p.specs.map(g=>`<span class="spec-chip"><b>${esc(g.name)}</b>：${g.opts.map(o=>esc(o)).join(' / ')}</span>`).join('')}
+            <span class="spec-chip" style="background:#fff;border-style:dashed;color:var(--text3)">演示：规格维度按示例预设，可直接编辑下方 SKU 行</span>
+          </div>
+          <div class="table-wrap"><table class="ant-table sku-table" id="peSkuTable">
+            <thead><tr><th>规格</th><th style="width:122px">价格（元）</th><th style="width:108px">划线价（元）</th><th style="width:92px">库存</th><th style="width:74px">不限库存</th><th style="width:64px">操作</th></tr></thead>
+            <tbody>${p.skuRows.map((s,i)=>skuRowHTML(s,i)).join('')}</tbody>
+          </table></div>
+          <button class="ant-btn" style="margin-top:10px" type="button" onclick="addSkuRow()">${icon('plus',14)} 添加 SKU 行</button>
+          <div class="hint" style="font-size:12px;color:var(--text3);margin-top:8px">保存时以第 1 行 SKU 的价格区间下限作为展示起价；现货库存合计为所有不限库存行的总和。</div>
+        </div>
+      </div>
+
+      <div class="ant-card">
+        <div class="ant-card-head"><h3>展示设置</h3></div>
+        <div class="ant-card-body">
+          <div class="form-grid">
+            <div class="form-item"><label class="checkbox"><input type="checkbox" id="peFeatured" ${p.featured?'checked':''}> 推荐标记（列表优先展示）</label><div class="hint">仅影响排序权重，不代表个性化推荐</div></div>
+            <div class="form-item"><label for="peSort">排序权重（0–9999）</label><input class="ant-input" id="peSort" type="number" min="0" max="9999" value="${p.sort||0}"><div class="hint">数值越大越靠前（演示）</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="edit-side">
+      <div class="ant-card">
+        <div class="ant-card-head"><h3>发布</h3></div>
+        <div class="ant-card-body">
+          <div class="side-row"><span>当前状态</span><b>${st}</b></div>
+          <div class="side-row"><span>所属分类</span><b id="sideCat">${catName(p.cat)}</b></div>
+          <div class="side-row"><span>售卖方式</span><b id="sideMode">${p.mode==='presale'?'预售':'现货'}</b></div>
+          <div class="side-actions">
+            <button class="ant-btn ant-btn-primary ant-btn-block" type="button" onclick="saveProduct(true)">${icon('check',15)} 保存并上架</button>
+            <button class="ant-btn ant-btn-block" type="button" onclick="saveProduct(false)">保存${isNew?'为草稿':''}</button>
+            <button class="ant-btn ant-btn-block" type="button" onclick="cancelEdit()">取消</button>
+          </div>
+          <div class="side-tip">上架校验：标题、分类、至少 1 张图片、至少 1 个合法 SKU；预售商品还须截单时间为未来时间且预计发货日期不早于截单次日。</div>
+        </div>
+      </div>
+      ${!isNew ? `<div class="ant-card"><div class="ant-card-head"><h3>变更记录</h3></div><div class="ant-card-body" style="font-size:12.5px;color:var(--text3);line-height:1.8">最近更新：${p.updatedAt}<br>创建时间：${p.createdAt || '—'}<br>历史操作人：店主（演示）</div></div>` : ''}
+    </aside>
+  </div>`;
+}
+
+/* ================= 订单管理 · 列表 ================= */
+function setOrderTab(tab){ state.orderQuery.tab = tab; state.orderQuery.page = 1; refresh(); }
+function applyOrderFilter(){
+  const q = state.orderQuery;
+  q.kw = (document.getElementById('ofKw').value||'').trim();
+  q.status = document.getElementById('ofStatus').value;
+  q.refund = document.getElementById('ofRefund').value;
+  q.start = document.getElementById('ofStart').value;
+  q.end = document.getElementById('ofEnd').value;
+  q.page = 1;
+  refresh();
+}
+function resetOrderFilter(){
+  state.orderQuery = {tab:'all',kw:'',status:'',refund:'',start:'',end:'',page:1};
+  refresh();
+}
+function orderPage(n){ state.orderQuery.page = n; refresh(false); window.scrollTo({top:0,behavior:'smooth'}); }
+function orderOps(o){
+  const arr = [`<a href="#/orders/${o.no}">详情</a>`];
+  if(o.status === 'pending_payment') arr.push(`<button class="ant-btn ant-btn-link" onclick="openCloseOrderModal('${o.no}')">关闭</button>`);
+  if(o.status === 'paid'){
+    if(o.refund && o.refund.status === 'requested') arr.push(`<button class="ant-btn ant-btn-link" onclick="openRefundReview('${o.no}')">审核</button>`);
+    else arr.push(`<button class="ant-btn ant-btn-link" onclick="openShipModal('${o.no}')">发货</button>`);
+  }
+  if(o.status === 'shipped') arr.push(`<button class="ant-btn ant-btn-link" onclick="openCompleteOrder('${o.no}')">完成</button>`);
+  return arr.join('');
+}
+function openShipModal(no){
+  const o = findO(no); if(!o) return;
+  if(o.status !== 'paid'){ infoModal('无法发货', '仅「待发货」状态的订单可以发货。'); return; }
+  if(o.refund && o.refund.status === 'requested'){ infoModal('暂不可发货', '该订单存在待审核的退款申请，请先处理退款审核（通过或拒绝）后再决定是否发货。'); return; }
+  openModal(`<div class="modal"><div class="modal-head"><h3>订单发货（模拟）</h3><button class="modal-x" aria-label="关闭" onclick="closeModal()">${icon('close',15)}</button></div>
+    <div class="modal-body">
+      <div class="kv"><span>订单号</span><b class="mono">${o.no}</b></div>
+      <div class="kv"><span>买家</span><b>${o.buyer} · ${o.phone}</b></div>
+      <div class="kv" style="margin-bottom:12px"><span>收货地址</span><b style="max-width:320px">${o.addr}</b></div>
+      <div class="form-item"><label for="shipCompany"><span class="req">*</span>快递公司</label><select class="ant-select" id="shipCompany"><option value="">请选择快递公司</option>${['中通快递','圆通速递','申通快递','韵达快递','顺丰速运','邮政EMS'].map(c=>`<option value="${c}">${c}</option>`).join('')}</select></div>
+      <div class="form-item"><label for="shipTracking"><span class="req">*</span>运单号</label><input class="ant-input" id="shipTracking" maxlength="40" placeholder="1–40 位字母、数字或短横线"><div class="hint">演示环境不接入真实物流，提交后订单变为「待收货」并记录发货时间。</div></div>
+    </div>
+    <div class="modal-foot"><button class="ant-btn" onclick="closeModal()">取消</button><button class="ant-btn ant-btn-primary" onclick="submitShip('${o.no}')">确认发货</button></div></div>`);
+}
+function submitShip(no){
+  const company = document.getElementById('shipCompany').value;
+  const tracking = (document.getElementById('shipTracking').value||'').trim();
+  if(!company){ toast('请选择快递公司','err'); return; }
+  if(!/^[A-Za-z0-9-]{1,40}$/.test(tracking)){ toast('运单号需为 1–40 位字母、数字或短横线','err'); return; }
+  const o = findO(no);
+  if(!o || o.status !== 'paid' || (o.refund && o.refund.status === 'requested')){ toast('当前订单状态不允许发货','err'); return; }
+  o.status = 'shipped';
+  o.logistics = {company, tracking, shippedAt:nowStr()};
+  o.logs.push({t:nowStr(), text:`运营发货：${company} ${tracking}`});
+  closeModal(); toast('发货成功，订单已变为待收货'); refresh();
+}
+function openCloseOrderModal(no){
+  const o = findO(no); if(!o) return;
+  openModal(`<div class="modal"><div class="modal-head"><h3>关闭订单</h3><button class="modal-x" aria-label="关闭" onclick="closeModal()">${icon('close',15)}</button></div>
+    <div class="modal-body">
+      <div class="ant-alert ant-alert-warning">${icon('warning',15)}<span>仅待付款订单可关闭。关闭后将回补占用库存，订单变为「已取消」，无法恢复。</span></div>
+      <div class="kv"><span>订单号</span><b class="mono">${o.no}</b></div>
+      <div class="kv" style="margin-bottom:12px"><span>订单金额</span><b>${money(o.total)}</b></div>
+      <div class="form-item"><label for="closeReason"><span class="req">*</span>关闭原因（最多 200 字）</label><textarea class="ant-input" id="closeReason" maxlength="200" placeholder="如：买家协商取消 / 超时未支付人工关闭"></textarea></div>
+    </div>
+    <div class="modal-foot"><button class="ant-btn" onclick="closeModal()">取消</button><button class="ant-btn ant-btn-danger" onclick="submitCloseOrder('${o.no}')">确认关闭</button></div></div>`);
+}
+function submitCloseOrder(no){
+  const reason = (document.getElementById('closeReason').value||'').trim();
+  if(!reason){ toast('请填写关闭原因','err'); return; }
+  const o = findO(no);
+  if(!o || o.status !== 'pending_payment'){ toast('仅待付款订单可以关闭','err'); return; }
+  o.status = 'cancelled'; o.cancel = {by:'admin', reason, at:nowStr()};
+  o.logs.push({t:nowStr(), text:`运营关闭订单：${reason}，库存回补`});
+  closeModal(); toast('订单已关闭，库存已回补'); refresh();
+}
+function openCompleteOrder(no){
+  const o = findO(no); if(!o) return;
+  confirmDialog('完成订单', `确认将订单 <b class="mono">${esc(o.no)}</b> 标记为已完成吗？用于买家长期未确认收货时人工完结，完成后不可撤销。`, '确认完成', ()=>{
+    const od = findO(no);
+    if(od && od.status === 'shipped'){
+      od.status = 'completed'; od.completedAt = nowStr();
+      od.logs.push({t:nowStr(), text:'运营人工完成订单'});
+      toast('订单已完成'); refresh();
+    }
+  }, false);
+}
+function openRefundReview(no){
+  const o = findO(no); if(!o || !o.refund) return;
+  if(o.refund.status !== 'requested'){ infoModal('无需审核', '该订单当前没有待审核的退款申请。'); return; }
+  openModal(`<div class="modal lg"><div class="modal-head"><h3>退款审核</h3><button class="modal-x" aria-label="关闭" onclick="closeModal()">${icon('close',15)}</button></div>
+    <div class="modal-body">
+      <div class="kv"><span>订单号</span><b class="mono">${o.no}</b></div>
+      <div class="kv"><span>买家</span><b>${o.buyer} · ${o.email}</b></div>
+      <div class="kv"><span>实付金额</span><b>${money(o.total)}</b></div>
+      <div class="kv"><span>申请时间</span><b>${o.refund.appliedAt}</b></div>
+      <div class="kv" style="margin-bottom:10px"><span>退款原因</span><b style="max-width:360px">${esc(o.refund.reason)}</b></div>
+      <div class="form-item"><label>审核结果</label>
+        <div class="radio-group"><label><input type="radio" name="rfAction" value="approve" checked onchange="setRefundAction('approve')"> 通过退款</label><label><input type="radio" name="rfAction" value="reject" onchange="setRefundAction('reject')"> 拒绝退款</label></div>
+      </div>
+      <div id="rfApproveBox" style="background:#f6ffed;border:1px solid #b7eb8f;border-radius:6px;padding:10px 12px">
+        <label class="checkbox"><input type="checkbox" id="rfRestock" checked> 退款通过后回补库存（默认勾选；不回补则库存与销量不回退）</label>
+        <div class="hint" style="margin-top:4px;color:#389e0d">通过后：订单变为「已退款」，支付单状态变为已退款，前台归入「已取消」并展示已退款标签。</div>
+      </div>
+      <div id="rfRejectBox" style="display:none">
+        <div class="form-item"><label for="rfRejectReason"><span class="req">*</span>拒绝原因（最多 200 字）</label><textarea class="ant-input" id="rfRejectReason" maxlength="200" placeholder="请说明拒绝原因，买家可在前台看到并再次申请"></textarea></div>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="ant-btn" onclick="closeModal()">取消</button><button class="ant-btn ant-btn-primary" onclick="submitRefundReview('${o.no}')">提交审核结果</button></div></div>`);
+}
+function setRefundAction(v){
+  document.getElementById('rfApproveBox').style.display = v === 'approve' ? 'block' : 'none';
+  document.getElementById('rfRejectBox').style.display = v === 'reject' ? 'block' : 'none';
+}
+function submitRefundReview(no){
+  const action = document.querySelector('input[name="rfAction"]:checked').value;
+  const o = findO(no);
+  if(!o || !o.refund || o.refund.status !== 'requested'){ toast('该订单没有待审核的退款申请','err'); return; }
+  if(action === 'approve'){
+    const restock = document.getElementById('rfRestock').checked;
+    o.refund.status = 'completed'; o.refund.reviewedAt = nowStr(); o.refund.restock = restock;
+    o.status = 'refunded';
+    o.logs.push({t:nowStr(), text:`运营审核通过退款${restock?'，回补库存':'，不回收库存'}，订单变为已退款`});
+    closeModal(); toast('退款已通过，订单已变为已退款'); refresh();
+  } else {
+    const reason = (document.getElementById('rfRejectReason').value||'').trim();
+    if(!reason){ toast('请填写拒绝原因','err'); return; }
+    o.refund.status = 'rejected'; o.refund.reviewReason = reason; o.refund.reviewedAt = nowStr();
+    o.logs.push({t:nowStr(), text:`运营拒绝退款：${reason}`});
+    closeModal(); toast('已拒绝退款申请，订单保持待发货'); refresh();
+  }
+}
+function ordersHTML(){
+  const q = state.orderQuery;
+  const paidAll = state.orders.filter(o=>o.status==='paid');
+  const refundReq = state.orders.filter(o=>o.status==='paid' && o.refund && o.refund.status==='requested');
+  const shippedAll = state.orders.filter(o=>o.status==='shipped');
+  const tabs = [
+    {k:'all', label:'全部'},
+    {k:'paid', label:'待发货', count:paidAll.length},
+    {k:'refund', label:'退款申请中', count:refundReq.length},
+    {k:'shipped', label:'待收货', count:shippedAll.length}
+  ];
+  let list = state.orders.filter(o=>{
+    if(q.tab === 'paid' && o.status !== 'paid') return false;
+    if(q.tab === 'refund' && !(o.status === 'paid' && o.refund && o.refund.status === 'requested')) return false;
+    if(q.tab === 'shipped' && o.status !== 'shipped') return false;
+    const kw = q.kw.trim().toLowerCase();
+    const okKw = !kw || (o.no + ' ' + o.buyer + ' ' + o.email + ' ' + o.phone + ' ' + o.addr).toLowerCase().includes(kw);
+    const okStatus = !q.status || o.status === q.status;
+    const okRefund = !q.refund || (o.refund ? o.refund.status === q.refund : q.refund === 'none');
+    const day = o.createdAt.slice(0,10);
+    const okStart = !q.start || day >= q.start;
+    const okEnd = !q.end || day <= q.end;
+    return okKw && okStatus && okRefund && okStart && okEnd;
+  }).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+  const total = list.length, size = 8, pages = Math.max(1, Math.ceil(total/size));
+  const page = Math.min(Math.max(1, q.page), pages);
+  const rows = list.slice((page-1)*size, page*size).map(o=>{
+    const qty = o.items.reduce((s,it)=>s+it.qty,0);
+    const first = o.items[0];
+    return `<tr>
+      <td><a href="#/orders/${o.no}" class="mono" style="font-weight:500">${o.no}</a></td>
+      <td><div style="font-weight:500">${o.buyer}</div><div class="cell-sub">${o.email}</div></td>
+      <td><div class="cell-title" style="font-size:13.5px">${esc(first.title)}</div><div class="cell-sub">共 ${qty} 件 · ${o.items.length} 种商品</div></td>
+      <td class="mono">${money(o.total)}</td>
+      <td>${orderStatusTag(o)}</td>
+      <td>${refundLabel(o)}</td>
+      <td class="mono" style="font-size:13px;color:var(--text2)">${o.createdAt}</td>
+      <td><div class="ops">${orderOps(o)}</div></td>
+    </tr>`;
+  }).join('');
+  return `<div class="page-title">
+    <div><h1>订单管理</h1><p>订单列表与状态流转：模拟发货、退款审核、关闭待付款订单、人工完成订单</p></div>
+    <a class="ant-btn" href="#/dashboard">${icon('dashboard',14)} 返回看板</a>
+  </div>
+  <div class="ant-card">
+    <div class="ant-card-head" style="padding-top:6px;padding-bottom:0;min-height:48px">
+      <div class="ant-tabs" style="border-bottom:none;width:100%">
+        ${tabs.map(t=>`<button class="${q.tab===t.k?'active':''}" onclick="setOrderTab('${t.k}')">${t.label}${t.count!==undefined?`<span class="cnt">${t.count}</span>`:''}</button>`).join('')}
+      </div>
+    </div>
+    <div class="ant-card-body" style="padding-bottom:10px">
+      <div class="toolbar">
+        <div class="field"><label for="ofKw">关键词</label><input class="ant-input" id="ofKw" placeholder="订单号 / 收货人 / 手机号" value="${esc(q.kw)}" style="width:200px" onkeydown="if(event.key==='Enter')applyOrderFilter()"></div>
+        <div class="field"><label for="ofStatus">状态</label><select class="ant-select" id="ofStatus" style="width:126px"><option value="">全部状态</option>${Object.keys(ORDER_STATUS).map(k=>`<option value="${k}" ${q.status===k?'selected':''}>${ORDER_STATUS[k].label}</option>`).join('')}</select></div>
+        <div class="field"><label for="ofRefund">退款</label><select class="ant-select" id="ofRefund" style="width:126px"><option value="">全部</option><option value="none" ${q.refund==='none'?'selected':''}>无退款</option><option value="requested" ${q.refund==='requested'?'selected':''}>申请中</option><option value="rejected" ${q.refund==='rejected'?'selected':''}>已拒绝</option><option value="completed" ${q.refund==='completed'?'selected':''}>已完成</option></select></div>
+        <div class="field"><label for="ofStart">下单日期</label><input class="ant-input w-sm" id="ofStart" type="date" value="${q.start||''}"><span style="color:var(--text3)">至</span><input class="ant-input w-sm" id="ofEnd" type="date" value="${q.end||''}" aria-label="下单结束日期"></div>
+        <button class="ant-btn ant-btn-primary" onclick="applyOrderFilter()">${icon('search',14)} 查询</button>
+        <button class="ant-btn" onclick="resetOrderFilter()">重置</button>
+      </div>
+    </div>
+    <div class="table-wrap"><table class="ant-table">
+      <thead><tr><th>订单号</th><th>买家</th><th>商品摘要</th><th>实付</th><th>状态</th><th>退款</th><th>下单时间</th><th style="width:160px">操作</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="8"><div class="empty"><div class="e-ico">${icon('file',26)}</div><b>没有符合条件的订单</b><span>调整筛选条件或重置后再试</span></div></td></tr>`}</tbody>
+    </table></div>
+    ${total ? `<div class="pager"><span>共 ${total} 条</span><button ${page<=1?'disabled':''} onclick="orderPage(${page-1})">${icon('left',13)}</button>${Array.from({length:pages},(_,i)=>`<button class="${page===i+1?'active':''}" onclick="orderPage(${i+1})">${i+1}</button>`).join('')}<button ${page>=pages?'disabled':''} onclick="orderPage(${page+1})">${icon('right',13)}</button></div>` : ''}
+  </div>`;
+}
+
+/* ================= 订单管理 · 详情 ================= */
+function saveAdminNote(no){
+  const o = findO(no); if(!o) return;
+  const v = (document.getElementById('odAdminNote').value||'').trim();
+  if(v.length > 500){ toast('管理员备注最多 500 字','err'); return; }
+  o.adminNote = v;
+  o.logs.push({t:nowStr(), text: v ? '管理员更新内部备注' : '管理员清空内部备注'});
+  toast('备注已保存（仅后台可见）');
+}
+function orderDetailHTML(no){
+  const o = findO(decodeURIComponent(no));
+  if(!o) return `<div class="ant-card"><div class="ant-card-body"><div class="empty"><div class="e-ico">${icon('file',26)}</div><b>订单不存在</b><span>请返回订单列表查看</span><div style="margin-top:12px"><a class="ant-btn" href="#/orders">返回订单列表</a></div></div></div></div>`;
+  const steps = [
+    {label:'提交订单', done:true, time:o.createdAt},
+    {label:'买家支付', done:!!o.paidAt, time:o.paidAt || '—'},
+    {label:'商家发货', done:!!o.logistics, time:o.logistics ? o.logistics.shippedAt : '—'},
+    {label:'订单完成', done:o.status === 'completed', time:o.completedAt || '—'}
+  ];
+  const itemsHTML = o.items.map(it=>{
+    const p = findP(it.pid);
+    const presale = it.presale && p;
+    return `<tr>
+      <td><div style="display:flex;gap:10px;align-items:center"><img class="thumb" src="${it.img}" alt="${esc(it.title)} 占位图"><div><div class="cell-title" style="max-width:300px">${esc(it.title)}</div><div class="cell-sub">${esc(it.spec)}${presale?` · 预计 ${p.shipDate} 发货`:''}</div></div></div></td>
+      <td class="mono">${money(it.price)}</td>
+      <td class="mono">× ${it.qty}</td>
+      <td class="mono" style="font-weight:500">${money(it.price * it.qty)}</td>
+    </tr>`;
+  }).join('');
+  const cancelRows = o.cancel ? `<tr><th>取消方式</th><td>${o.cancel.by==='user'?'买家取消':'运营关闭'}</td></tr><tr><th>取消原因</th><td>${esc(o.cancel.reason||'—')}</td></tr><tr><th>取消时间</th><td>${o.cancel.at||'—'}</td></tr>` : '';
+  const refundCard = o.refund ? `<div class="ant-card">
+    <div class="ant-card-head"><h3>退款记录</h3><span class="ant-tag ${o.refund.status==='requested'?'ant-tag-red':o.refund.status==='rejected'?'ant-tag':'ant-tag-green'}">${o.refund.status==='requested'?'待审核':o.refund.status==='rejected'?'已拒绝':'已完成'}</span></div>
+    <div class="ant-card-body">
+      <div class="kv"><span>退款金额</span><b style="color:#cf1322">${money(o.refund.amount || o.total)}</b></div>
+      <div class="kv"><span>申请时间</span><b>${o.refund.appliedAt}</b></div>
+      <div class="kv"><span>退款原因</span><b style="max-width:260px">${esc(o.refund.reason)}</b></div>
+      ${o.refund.reviewedAt?`<div class="kv"><span>审核时间</span><b>${o.refund.reviewedAt}</b></div>`:''}
+      ${o.refund.rejectReason?`<div class="kv"><span>拒绝原因</span><b style="max-width:260px">${esc(o.refund.rejectReason)}</b></div>`:''}
+      ${o.refund.status==='completed'?`<div class="kv"><span>库存处理</span><b>${o.refund.restock?'已回补库存':'不回补库存'}</b></div>`:''}
+      ${o.refund.status==='requested'?`<div style="margin-top:10px"><button class="ant-btn ant-btn-primary" onclick="openRefundReview('${o.no}')">去审核</button></div>`:''}
+    </div>
+  </div>` : '';
+  return `<div class="page-title">
+    <div><a href="#/orders" style="font-size:13px;display:inline-flex;align-items:center;gap:4px;margin-bottom:6px">${icon('arrowLeft',13)} 返回订单列表</a>
+      <h1>订单详情</h1><p>查看订单信息、商品明细与操作记录，并完成发货 / 退款审核 / 关闭 / 完成等操作</p></div>
+  </div>
+  <div class="detail-head">
+    <div class="dh-main">
+      <h2><span class="mono">${o.no}</span> ${orderStatusTag(o)} ${o.refund && o.refund.status==='rejected' ? '<span class="ant-tag">退款被拒</span>' : ''}</h2>
+      <p>买家 ${o.buyer}（${o.email}）· 下单时间 ${o.createdAt} · 实付 ${money(o.total)}</p>
+    </div>
+    <div class="dh-actions">${orderOps(o).replace('<a href="#/orders/'+o.no+'">详情</a>','')}</div>
+  </div>
+  <div class="ant-card">
+    <div class="ant-card-body" style="padding-bottom:14px">
+      <div class="steps-bar">
+        ${steps.map((s,i)=>`<div class="sb-step ${s.done?'done':''}"><div class="n">${s.done?icon('check',13):i+1}</div><div>${s.label}</div><div class="sb-time">${s.done ? s.time : '—'}</div></div>`).join('')}
+      </div>
+    </div>
+  </div>
+  <div class="dash-row">
+    <div>
+      <div class="ant-card">
+        <div class="ant-card-head"><h3>商品明细</h3><span style="font-size:13px;color:var(--text3)">共 ${o.items.reduce((s,it)=>s+it.qty,0)} 件</span></div>
+        <div class="table-wrap"><table class="ant-table">
+          <thead><tr><th>商品</th><th>单价</th><th>数量</th><th>小计</th></tr></thead>
+          <tbody>${itemsHTML}</tbody>
+        </table></div>
+        <div class="ant-card-body" style="border-top:1px solid var(--split)">
+          <div class="amount-box">
+            <div class="ab-row"><span>商品小计</span><b>${money(o.goods)}</b></div>
+            <div class="ab-row"><span>运费${o.shipping===0?'（满 ¥99 已免）':''}</span><b>${money(o.shipping)}</b></div>
+            <div class="ab-row total"><span>${o.status==='refunded'?'已退款金额':'实付金额'}</span><b>${money(o.total)}</b></div>
+          </div>
+        </div>
+      </div>
+      <div class="ant-card">
+        <div class="ant-card-head"><h3>订单与收货信息</h3></div>
+        <div class="ant-card-body">
+          <table class="desc-table">
+            <tr><th>订单号</th><td class="mono">${o.no}</td><th>下单时间</th><td>${o.createdAt}</td></tr>
+            <tr><th>买家</th><td>${o.buyer} <span style="color:var(--text3)">${o.email}</span></td><th>支付时间</th><td>${o.paidAt || '—'}</td></tr>
+            <tr><th>收货人</th><td>${o.buyer} · ${o.phone}</td><th>支付方式</th><td>${o.paidAt ? '模拟支付（Mock）' : '—'}</td></tr>
+            <tr><th>收货地址</th><td colspan="3">${o.addr}</td></tr>
+            <tr><th>买家备注</th><td colspan="3">${o.note ? esc(o.note) : '<span style="color:var(--text3)">无</span>'}</td></tr>
+            ${o.logistics ? `<tr><th>物流信息</th><td colspan="3">${o.logistics.company} · <span class="mono">${o.logistics.tracking}</span> <span style="color:var(--text3)">（${o.logistics.shippedAt} 发货）</span></td></tr>` : ''}
+            ${cancelRows}
+          </table>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="ant-card">
+        <div class="ant-card-head"><h3>管理员备注</h3><span style="font-size:12px;color:var(--text3)">仅后台可见</span></div>
+        <div class="ant-card-body note-edit">
+          <textarea class="ant-input" id="odAdminNote" maxlength="500" placeholder="最多 500 字，可反复修改或清空">${esc(o.adminNote||'')}</textarea>
+          <div class="ne-foot"><span>前台订单详情不展示该备注</span><button class="ant-btn ant-btn-primary ant-btn-sm" onclick="saveAdminNote('${o.no}')">保存备注</button></div>
+        </div>
+      </div>
+      ${refundCard}
+      <div class="ant-card">
+        <div class="ant-card-head"><h3>支付记录</h3></div>
+        <div class="ant-card-body">
+          ${o.paidAt ? `<div class="kv"><span>支付单号</span><b class="mono" style="font-size:12.5px">${o.pay.no}</b></div>
+          <div class="kv"><span>支付方式</span><b>${o.pay.method}</b></div>
+          <div class="kv"><span>模拟交易号</span><b class="mono" style="font-size:12.5px">${o.pay.txn}</b></div>
+          <div class="kv"><span>支付状态</span><b>${o.status==='refunded' ? '<span class="ant-tag ant-tag-red">已退款</span>' : '<span class="ant-tag ant-tag-green">已支付</span>'}</b></div>`
+          : '<div class="dash-empty">订单尚未支付，暂无支付记录</div>'}
+        </div>
+      </div>
+      <div class="ant-card">
+        <div class="ant-card-head"><h3>操作记录</h3></div>
+        <div class="ant-card-body timeline-admin">
+          ${[...o.logs].sort((a,b)=>b.t.localeCompare(a.t)).map(l=>`<div class="tl"><div class="tl-dot"></div><div><b>${esc(l.text)}</b><span>${l.t}</span></div></div>`).join('')}
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ================= 用户管理 ================= */
+function setCustTab(tab){
+  if(tab === 'admins' && state.admin.role !== 'super_admin'){ toast('仅超级管理员可查看管理员账号','warn'); return; }
+  state.custTab = tab; refresh();
+}
+function applyCustomerFilter(){
+  const q = state.custQuery || (state.custQuery = {kw:'',status:''});
+  q.kw = (document.getElementById('cfKw').value||'').trim();
+  q.status = document.getElementById('cfStatus').value;
+  refresh();
+}
+function resetCustomerFilter(){ state.custQuery = {kw:'',status:''}; refresh(); }
+function toggleCustomer(id){
+  const c = state.customers.find(x=>x.id===id); if(!c) return;
+  const disabling = c.status === 'active';
+  confirmDialog(disabling ? '禁用用户' : '启用用户', disabling ? `确定禁用用户 <b>${esc(c.email)}</b>（${esc(c.nickname)}）吗？禁用后该用户将无法登录，现有登录令牌立即失效；历史订单不受影响。` : `确定重新启用用户 <b>${esc(c.email)}</b> 吗？启用后该用户可正常登录。`, disabling ? '确认禁用' : '确认启用', ()=>{
+    c.status = disabling ? 'disabled' : 'active';
+    toast(disabling ? '用户已禁用，现有令牌已失效（演示）' : '用户已启用');
+    refresh();
+  }, disabling);
+}
+function openCustomerDrawer(id){
+  const c = state.customers.find(x=>x.id===id); if(!c) return;
+  const recent = state.orders.filter(o=>o.email === c.email).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,5);
+  const body = `<div class="user-head"><div class="u-avatar">${esc(c.nickname.slice(0,1))}</div><div><b>${esc(c.nickname)}</b><span>${esc(c.email)}</span></div><div style="margin-left:auto">${c.status==='active'?'<span class="ant-tag ant-tag-green">启用</span>':'<span class="ant-tag ant-tag-red">已禁用</span>'}</div></div>
+    <div class="stat-mini"><div class="sm"><span>订单数（含已退款）</span><b>${c.orderCount}</b></div><div class="sm"><span>累计实付</span><b>${money(c.totalPaid)}</b></div></div>
+    <table class="desc-table" style="margin-bottom:16px">
+      <tr><th>用户 ID</th><td>#${c.id}</td><th>状态</th><td>${c.status==='active'?'正常':'已禁用'}</td></tr>
+      <tr><th>注册时间</th><td>${c.registeredAt}</td><th>最近登录</th><td>${c.lastLogin}</td></tr>
+    </table>
+    <div style="font-weight:600;margin-bottom:8px">最近订单</div>
+    ${recent.length ? `<table class="ant-table" style="font-size:13px"><thead><tr><th>订单号</th><th>状态</th><th>实付</th><th>下单时间</th></tr></thead><tbody>
+      ${recent.map(o=>`<tr><td><a href="#/orders/${o.no}" class="mono">${o.no}</a></td><td>${orderStatusTag(o)}</td><td class="mono">${money(o.total)}</td><td>${o.createdAt.slice(0,10)}</td></tr>`).join('')}
+    </tbody></table>` : '<div class="dash-empty">该用户暂无订单</div>'}
+    <div class="hint" style="font-size:12px;color:var(--text3);margin-top:12px">累计实付口径：仅统计 paid / shipped / completed 状态订单，不含已取消与已退款。</div>`;
+  const foot = `<button class="ant-btn" onclick="closeDrawer()">关闭</button><button class="ant-btn ant-btn-primary" onclick="closeDrawer();state.orderQuery={tab:'all',kw:'${c.email}',status:'',refund:'',start:'',end:'',page:1};go('/orders')">查看该用户订单</button>`;
+  openDrawer('用户详情', body, foot);
+}
+function toggleAdminStatus(id){
+  const a = state.admins.find(x=>x.id===id); if(!a) return;
+  if(a.username === state.admin.username){ infoModal('不能修改自己', '不能禁用或降级当前登录的管理员账号，请使用其他超管账号操作。'); return; }
+  const disabling = a.status === 'active';
+  if(disabling && a.role === 'super_admin'){
+    const left = state.admins.filter(x=>x.role==='super_admin' && x.status==='active' && x.id!==a.id).length;
+    if(left === 0){ infoModal('至少保留一个启用的超级管理员', '系统必须保留至少一个启用状态的超级管理员，无法禁用该账号。'); return; }
+  }
+  confirmDialog(disabling ? '禁用管理员' : '启用管理员', disabling ? `禁用后 <b>${esc(a.username)}</b> 的旧令牌立即失效且无法登录后台，确定继续吗？` : `确定启用管理员 <b>${esc(a.username)}</b> 吗？`, disabling ? '确认禁用' : '确认启用', ()=>{
+    a.status = disabling ? 'disabled' : 'active';
+    toast(disabling ? '管理员已禁用，旧令牌已失效（演示）' : '管理员已启用');
+    refresh();
+  }, disabling);
+}
+function openAdminEdit(id){
+  const a = state.admins.find(x=>x.id===id); if(!a) return;
+  const isSelf = a.username === state.admin.username;
+  openModal(`<div class="modal"><div class="modal-head"><h3>编辑管理员</h3><button class="modal-x" aria-label="关闭" onclick="closeModal()">${icon('close',15)}</button></div>
+    <div class="modal-body">
+      <div class="form-item"><label>用户名</label><input class="ant-input" value="${esc(a.username)}" disabled></div>
+      <div class="form-item"><label for="aeName">显示名</label><input class="ant-input" id="aeName" maxlength="20" value="${esc(a.displayName)}"></div>
+      <div class="form-item"><label for="aeRole">角色</label><select class="ant-select" id="aeRole" ${isSelf?'disabled':''}><option value="super_admin" ${a.role==='super_admin'?'selected':''}>超级管理员（全部权限）</option><option value="operator" ${a.role==='operator'?'selected':''}>运营（不含管理员账号与操作日志）</option></select><div class="hint">${isSelf?'不能修改自己的角色，请由其他超管操作。':'降级或禁用后，该账号旧令牌立即失效。'}</div></div>
+    </div>
+    <div class="modal-foot"><button class="ant-btn" onclick="closeModal()">取消</button><button class="ant-btn ant-btn-primary" onclick="saveAdminEdit(${a.id})">保存</button></div></div>`);
+}
+function saveAdminEdit(id){
+  const a = state.admins.find(x=>x.id===id); if(!a) return;
+  const name = (document.getElementById('aeName').value||'').trim();
+  const role = document.getElementById('aeRole').value;
+  if(!name){ toast('请填写显示名','err'); return; }
+  if(a.username !== state.admin.username && role !== 'super_admin' && a.role === 'super_admin'){
+    const left = state.admins.filter(x=>x.role==='super_admin' && x.status==='active' && x.id!==a.id).length;
+    if(left === 0){ infoModal('至少保留一个启用的超级管理员', '不能把最后一个启用的超级管理员降级为运营。'); return; }
+  }
+  a.displayName = name;
+  if(a.username !== state.admin.username) a.role = role;
+  closeModal(); toast('管理员信息已更新'); refresh();
+}
+function openResetPwd(id){
+  const a = state.admins.find(x=>x.id===id); if(!a) return;
+  openModal(`<div class="modal"><div class="modal-head"><h3>重置密码</h3><button class="modal-x" aria-label="关闭" onclick="closeModal()">${icon('close',15)}</button></div>
+    <div class="modal-body">
+      <div class="ant-alert ant-alert-info">${icon('info',15)}<span>重置的是管理员 <b>${esc(a.username)}</b>（${esc(a.displayName)}）的后台密码，成功后其旧令牌立即失效，需用新密码重新登录。</span></div>
+      <div class="form-item"><label for="rpPwd"><span class="req">*</span>新密码</label><input class="ant-input" id="rpPwd" type="password" placeholder="8–32 位，需同时包含字母和数字"></div>
+      <div class="form-item"><label for="rpPwd2"><span class="req">*</span>确认新密码</label><input class="ant-input" id="rpPwd2" type="password" placeholder="再次输入新密码"></div>
+    </div>
+    <div class="modal-foot"><button class="ant-btn" onclick="closeModal()">取消</button><button class="ant-btn ant-btn-primary" onclick="saveResetPwd(${a.id})">确认重置</button></div></div>`);
+}
+function saveResetPwd(id){
+  const p1 = document.getElementById('rpPwd').value, p2 = document.getElementById('rpPwd2').value;
+  if(!(p1.length>=8 && p1.length<=32 && /[A-Za-z]/.test(p1) && /\d/.test(p1))){ toast('新密码需 8–32 位且同时包含字母和数字','err'); return; }
+  if(p1 !== p2){ toast('两次输入的密码不一致','err'); return; }
+  const a = state.admins.find(x=>x.id===id); if(!a) return;
+  closeModal(); toast(`已重置 ${a.username} 的密码，旧令牌已失效（演示）`);
+}
+function customersHTML(){
+  const cq = state.custQuery || (state.custQuery = {kw:'',status:''});
+  const isSuper = state.admin.role === 'super_admin';
+  const tab = state.custTab === 'admins' && isSuper ? 'admins' : 'users';
+  let body = '';
+  if(tab === 'users'){
+    const kw = cq.kw.toLowerCase();
+    const list = state.customers.filter(c=>{
+      const okKw = !kw || (c.email + ' ' + c.nickname).toLowerCase().includes(kw);
+      const okSt = !cq.status || c.status === cq.status;
+      return okKw && okSt;
+    });
+    const rows = list.map(c=>`<tr>
+      <td><b style="font-weight:500">${esc(c.nickname)}</b></td>
+      <td>${esc(c.email)}</td>
+      <td><span class="switch-wrap"><button class="ant-switch ${c.status==='active'?'on':''}" role="switch" aria-checked="${c.status==='active'}" aria-label="${c.status==='active'?'禁用':'启用'}用户 ${esc(c.email)}" onclick="toggleCustomer(${c.id})"></button>${c.status==='active'?'<span><span class="dot green"></span>启用</span>':'<span><span class="dot red"></span>已禁用</span>'}</span></td>
+      <td class="mono">${c.orderCount}</td>
+      <td class="mono">${money(c.totalPaid)}</td>
+      <td class="mono" style="font-size:13px;color:var(--text2)">${c.registeredAt}</td>
+      <td class="mono" style="font-size:13px;color:var(--text2)">${c.lastLogin}</td>
+      <td><div class="ops"><button class="ant-btn ant-btn-link" onclick="openCustomerDrawer(${c.id})">详情</button><button class="ant-btn ant-btn-link ${c.status==='active'?'danger':''}" onclick="toggleCustomer(${c.id})">${c.status==='active'?'禁用':'启用'}</button></div></td>
+    </tr>`).join('');
+    body = `<div class="ant-card-body" style="padding-bottom:10px">
+        <div class="toolbar">
+          <div class="field"><label for="cfKw">关键词</label><input class="ant-input" id="cfKw" placeholder="邮箱 / 昵称" value="${esc(cq.kw)}" style="width:200px" onkeydown="if(event.key==='Enter')applyCustomerFilter()"></div>
+          <div class="field"><label for="cfStatus">状态</label><select class="ant-select" id="cfStatus" style="width:120px"><option value="">全部</option><option value="active" ${cq.status==='active'?'selected':''}>启用</option><option value="disabled" ${cq.status==='disabled'?'selected':''}>已禁用</option></select></div>
+          <button class="ant-btn ant-btn-primary" onclick="applyCustomerFilter()">${icon('search',14)} 查询</button>
+          <button class="ant-btn" onclick="resetCustomerFilter()">重置</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table class="ant-table">
+        <thead><tr><th>昵称</th><th>邮箱</th><th>状态</th><th>订单数</th><th>累计实付</th><th>注册时间</th><th>最近登录</th><th style="width:140px">操作</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="8"><div class="empty"><div class="e-ico">${icon('user',26)}</div><b>没有符合条件的用户</b></div></td></tr>`}</tbody>
+      </table></div>`;
+  } else {
+    const rows = state.admins.map(a=>{
+      const isSelf = a.username === state.admin.username;
+      return `<tr>
+        <td><b style="font-weight:500">${esc(a.username)}</b>${isSelf?' <span class="ant-tag ant-tag-blue">当前登录</span>':''}</td>
+        <td>${esc(a.displayName)}</td>
+        <td>${a.role==='super_admin'?'<span class="ant-tag ant-tag-purple">超级管理员</span>':'<span class="ant-tag ant-tag-cyan">运营</span>'}</td>
+        <td><span class="switch-wrap"><button class="ant-switch ${a.status==='active'?'on':''}" role="switch" aria-checked="${a.status==='active'}" aria-label="${a.status==='active'?'禁用':'启用'}管理员 ${esc(a.username)}" onclick="toggleAdminStatus(${a.id})"></button>${a.status==='active'?'<span><span class="dot green"></span>启用</span>':'<span><span class="dot red"></span>已禁用</span>'}</span></td>
+        <td class="mono" style="font-size:13px;color:var(--text2)">${a.lastLogin}</td>
+        <td class="mono" style="font-size:13px;color:var(--text2)">${a.createdAt}</td>
+        <td><div class="ops"><button class="ant-btn ant-btn-link" onclick="openAdminEdit(${a.id})">编辑</button><button class="ant-btn ant-btn-link" onclick="openResetPwd(${a.id})">重置密码</button></div></td>
+      </tr>`;
+    }).join('');
+    body = `<div class="ant-card-body" style="padding-bottom:12px">
+        <div class="ant-alert ant-alert-info" style="margin-bottom:0">${icon('info',15)}<span>仅超级管理员可管理管理员账号：不能修改自己的角色或启停状态；系统必须保留至少一个启用的超级管理员；重置密码后目标账号旧令牌立即失效。</span></div>
+      </div>
+      <div class="table-wrap"><table class="ant-table">
+        <thead><tr><th>用户名</th><th>显示名</th><th>角色</th><th>状态</th><th>最近登录</th><th>创建时间</th><th style="width:170px">操作</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>`;
+  }
+  return `<div class="page-title">
+    <div><h1>用户管理</h1><p>前台用户列表（启用 / 禁用）与管理员账号（仅超管可见）</p></div>
+  </div>
+  <div class="ant-card">
+    <div class="ant-card-head" style="padding-top:6px;padding-bottom:0">
+      <div class="ant-tabs" style="border-bottom:none;width:100%">
+        <button class="${tab==='users'?'active':''}" onclick="setCustTab('users')">用户列表<span class="cnt">${state.customers.length}</span></button>
+        ${isSuper ? `<button class="${tab==='admins'?'active':''}" onclick="setCustTab('admins')">管理员账号<span class="cnt">${state.admins.length}</span></button>` : ''}
+      </div>
+    </div>
+    ${body}
+  </div>`;
+}
+
+/* ================= 首页轮播管理 ================= */
+function setBannerPreview(i){ state.bannerPreview = i; refresh(false); }
+function activeBanners(){ return state.banners.filter(b=>b.active).sort((a,b)=>a.sort - b.sort); }
+function toggleBanner(id){
+  const b = state.banners.find(x=>x.id===id); if(!b) return;
+  if(!b.active && state.banners.filter(x=>x.active).length >= 5){ infoModal('生效轮播已达上限', '首页最多同时生效 5 张轮播图，请先停用其他轮播后再启用。'); return; }
+  b.active = !b.active;
+  state.bannerPreview = 0;
+  toast(b.active ? '轮播已启用，前台首页按排序值展示' : '轮播已停用，前台不再展示');
+  refresh();
+}
+function delBanner(id){
+  const b = state.banners.find(x=>x.id===id); if(!b) return;
+  confirmDialog('删除轮播', `确定删除轮播「<b>${esc(b.title)}</b>」吗？删除后不可恢复，前台首页将不再展示该轮播。`, '删除', ()=>{
+    state.banners = state.banners.filter(x=>x.id!==id);
+    state.bannerPreview = 0;
+    toast('轮播已删除'); refresh();
+  }, true);
+}
+function openBannerModal(id){
+  const b = id ? state.banners.find(x=>x.id===id) : null;
+  const linkTypes = ['商品详情','分类','预售专区','站内页面','外链'];
+  if(!b && state.banners.length >= 10){ infoModal('轮播数量已达上限', '首页轮播最多保存 10 条（同时生效最多 5 条），请先删除不需要的轮播。'); return; }
+  openModal(`<div class="modal lg"><div class="modal-head"><h3>${b?'编辑轮播':'新增轮播'}</h3><button class="modal-x" aria-label="关闭" onclick="closeModal()">${icon('close',15)}</button></div>
+    <div class="modal-body">
+      <div class="form-item"><label for="bmTitle"><span class="req">*</span>轮播标题</label><input class="ant-input" id="bmTitle" maxlength="60" value="${b?esc(b.title):''}" placeholder="≤60 字，展示在轮播图左侧主标题位置"></div>
+      <div class="form-grid">
+        <div class="form-item"><label for="bmEyebrow">眉题（英文小标签）</label><input class="ant-input" id="bmEyebrow" maxlength="40" value="${b?esc(b.eyebrow):'NEW RELEASE · 新刊预售'}" placeholder="如：NEW RELEASE · 新刊预售"></div>
+        <div class="form-item"><label for="bmDesc">副文案</label><input class="ant-input" id="bmDesc" maxlength="80" value="${b?esc(b.desc):''}" placeholder="≤80 字"></div>
+        <div class="form-item"><label for="bmImg">占位图方案</label><select class="ant-select" id="bmImg" onchange="document.getElementById('bmImgPrev').src=bannerArt(Number(this.value))">${['方案 A · 星紫夜空','方案 B · 暖粉蜜桃','方案 C · 蓝紫立牌'].map((t,i)=>`<option value="${i}" ${((b?BANNERS.findIndex(x=>x.img===b.img):0)||0)===i?'selected':''}>${t}</option>`).join('')}</select><div class="hint">演示环境不接入真实图片上传，使用内嵌 SVG 占位图</div></div>
+        <div class="form-item"><label for="bmSort">排序值</label><input class="ant-input" id="bmSort" type="number" min="0" max="9999" value="${b?b.sort:''}" placeholder="0–9999，数值越小越靠前"></div>
+        <div class="form-item full"><label>效果预览</label><img id="bmImgPrev" src="${b?b.img:bannerArt(0)}" alt="轮播占位图预览" style="width:100%;max-width:420px;border-radius:6px;border:1px solid var(--split)"></div>
+        <div class="form-item"><label for="bmLinkType">跳转类型</label><select class="ant-select" id="bmLinkType">${linkTypes.map(t=>`<option value="${t}" ${(b?b.linkType:'商品详情')===t?'selected':''}>${t}</option>`).join('')}</select></div>
+        <div class="form-item"><label for="bmLink"><span class="req">*</span>跳转目标</label><input class="ant-input" id="bmLink" maxlength="200" value="${b?esc(b.link):'/products/1'}" placeholder="如 /products/1、/products?category=3、/presale"><div class="hint">站内路径以 / 开头；外链以 https:// 开头（演示环境仅展示）</div></div>
+        <div class="form-item"><label for="bmStart">生效开始时间（选填）</label><input class="ant-input" id="bmStart" type="datetime-local" value="${b && b.startAt ? b.startAt.replace(' ','T') : ''}"></div>
+        <div class="form-item"><label for="bmEnd">生效结束时间（选填）</label><input class="ant-input" id="bmEnd" type="datetime-local" value="${b && b.endAt ? b.endAt.replace(' ','T') : ''}"></div>
+        <div class="form-item full"><label class="checkbox"><input type="checkbox" id="bmActive" ${!b || b.active?'checked':''}> 启用轮播（前台首页按排序值展示）</label></div>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="ant-btn" onclick="closeModal()">取消</button><button class="ant-btn ant-btn-primary" onclick="saveBanner(${b?b.id:'null'})">保存轮播</button></div></div>`);
+}
+function saveBanner(id){
+  const title = (document.getElementById('bmTitle').value||'').trim();
+  const eyebrow = (document.getElementById('bmEyebrow').value||'').trim();
+  const desc = (document.getElementById('bmDesc').value||'').trim();
+  const imgIdx = Number(document.getElementById('bmImg').value) || 0;
+  const sort = Number(document.getElementById('bmSort').value || 0);
+  const linkType = document.getElementById('bmLinkType').value;
+  const link = (document.getElementById('bmLink').value||'').trim();
+  const startAt = (document.getElementById('bmStart').value||'').replace('T',' ');
+  const endAt = (document.getElementById('bmEnd').value||'').replace('T',' ');
+  const active = document.getElementById('bmActive').checked;
+  if(!title){ toast('请填写轮播标题','err'); return; }
+  if(!link){ toast('请填写跳转目标','err'); return; }
+  if(!Number.isInteger(sort) || sort < 0 || sort > 9999){ toast('排序值须为 0–9999 的整数','err'); return; }
+  if(startAt && endAt && endAt <= startAt){ toast('生效结束时间须晚于开始时间','err'); return; }
+  if(!id && state.banners.length >= 10){ toast('首页轮播最多保存 10 条','err'); return; }
+  if(active && state.banners.filter(x=>x.active && x.id!==id).length >= 5){ toast('同时生效的轮播最多 5 条，请先停用其他轮播','err'); return; }
+  const data = {title, eyebrow, desc, img:bannerArt(imgIdx), linkType, link, sort, active, startAt, endAt};
+  if(id){
+    const b = state.banners.find(x=>x.id===id); if(!b) return;
+    Object.assign(b, data); toast('轮播已更新');
+  } else {
+    const nid = state.banners.reduce((m,x)=>Math.max(m,x.id),0) + 1;
+    state.banners.push({id:nid, ...data}); toast('轮播已新增');
+  }
+  closeModal(); refresh();
+}
+function bannersHTML(){
+  const all = [...state.banners].sort((a,b)=>a.sort - b.sort || a.id - b.id);
+  const act = activeBanners();
+  const idx = act.length ? Math.min(Math.max(0, state.bannerPreview), act.length-1) : 0;
+  const preview = act.length ? `<div class="banner-preview">
+      ${act.map((b,i)=>`<div class="bp-slide ${i===idx?'active':''}" style="background-image:url('${b.img}')"><div class="bp-copy"><span>${esc(b.eyebrow||'')}</span><h3>${esc(b.title)}</h3><p>${esc(b.desc||'')}</p></div></div>`).join('')}
+      <div class="bp-dots">${act.map((_,i)=>`<button class="${i===idx?'active':''}" aria-label="第 ${i+1} 张轮播" onclick="setBannerPreview(${i})"></button>`).join('')}</div>
+    </div>
+    <div class="hint" style="font-size:12px;color:var(--text3);margin-bottom:2px">实时预览：仅统计已启用轮播，按排序值升序展示；点击圆点切换。当前生效 ${act.length} / 5 张。</div>`
+    : `<div class="banner-preview"><div class="bp-empty">暂无启用的轮播图，启用或新增后将在此预览</div></div>`;
+  const rows = all.map(b=>`<tr>
+    <td><img class="banner-thumb" src="${b.img}" alt="${esc(b.title)} 轮播占位图"></td>
+    <td><div class="cell-title" style="max-width:230px">${esc(b.title)}</div><div class="cell-sub">${esc(b.eyebrow||'—')} · ${esc(b.desc||'')}</div></td>
+    <td><div>${esc(b.linkType)}</div><div class="cell-sub mono" style="font-size:12px">${esc(b.link)}</div></td>
+    <td class="mono">${b.sort}</td>
+    <td><span class="switch-wrap"><button class="ant-switch ${b.active?'on':''}" role="switch" aria-checked="${b.active}" aria-label="${b.active?'停用':'启用'}轮播 ${esc(b.title)}" onclick="toggleBanner(${b.id})"></button>${b.active?'<span><span class="dot green"></span>展示中</span>':'<span><span class="dot gray"></span>已停用</span>'}</span></td>
+    <td class="mono" style="font-size:12.5px;color:var(--text2)">${b.startAt||'不限'}<br>至 ${b.endAt||'不限'}</td>
+    <td><div class="ops"><button class="ant-btn ant-btn-link" onclick="openBannerModal(${b.id})">编辑</button><button class="ant-btn ant-btn-link danger" onclick="delBanner(${b.id})">删除</button></div></td>
+  </tr>`).join('');
+  return `<div class="page-title">
+    <div><h1>首页轮播管理</h1><p>配置首页轮播图与跳转目标，支持排序、启停与生效时间窗</p></div>
+    <button class="ant-btn ant-btn-primary" onclick="openBannerModal()">${icon('plus',15)} 新增轮播</button>
+  </div>
+  <div class="ant-card">
+    <div class="ant-card-head"><h3>首页效果预览</h3><span style="font-size:12.5px;color:var(--text3)">模拟前台首页轮播区域</span></div>
+    <div class="ant-card-body">${preview}</div>
+  </div>
+  <div class="ant-card">
+    <div class="ant-card-head"><h3>轮播列表</h3><span style="font-size:13px;color:var(--text3)">共 ${all.length} 条 · 同时生效最多 5 条</span></div>
+    <div class="table-wrap"><table class="ant-table">
+      <thead><tr><th>预览图</th><th>标题 / 文案</th><th>跳转目标</th><th>排序值</th><th>状态</th><th>生效时间</th><th style="width:130px">操作</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="7"><div class="empty"><div class="e-ico">${icon('picture',26)}</div><b>暂无轮播</b><span>点击右上角「新增轮播」创建第一张首页轮播图</span></div></td></tr>`}</tbody>
+    </table></div>
+  </div>`;
+}
+
+/* ================= 路由与初始化 ================= */
+function parseRoute(){
+  const raw = (location.hash || '#/dashboard').slice(1);
+  const [pathPart, qs] = raw.split('?');
+  return {path: pathPart || '/dashboard', params: new URLSearchParams(qs || '')};
+}
+function render(){
+  const {path} = ROUTE;
+  const root = document.getElementById('root');
+  if(path === '/login'){ root.innerHTML = loginHTML(); return; }
+  let content = '';
+  if(path === '/dashboard') content = dashboardHTML();
+  else if(path === '/categories') content = categoriesHTML();
+  else if(path === '/products') content = productsHTML();
+  else if(path === '/products/new') content = productEditHTML();
+  else if(/^\/products\/\d+\/edit$/.test(path)) content = productEditHTML(Number(path.split('/')[2]));
+  else if(path === '/orders') content = ordersHTML();
+  else if(/^\/orders\/[^/]+$/.test(path)) content = orderDetailHTML(path.split('/')[2]);
+  else if(path === '/customers') content = customersHTML();
+  else if(path === '/banners') content = bannersHTML();
+  else content = `<div class="ant-card"><div class="ant-card-body"><div class="empty"><div class="e-ico">${icon('warning',26)}</div><b>页面不存在</b><span>请从左侧菜单选择页面</span><div style="margin-top:12px"><a class="ant-btn ant-btn-primary" href="#/dashboard">返回数据看板</a></div></div></div></div>`;
+  root.innerHTML = shellHTML(content, path);
+  syncProtoSelect();
+}
+function onRouteChange(){
+  const r = parseRoute();
+  ROUTE = {path:r.path, params:r.params};
+  closeModal(); closeDrawer();
+  if(r.path === '/orders' && (r.params.has('tab') || r.params.has('kw') || r.params.has('status') || r.params.has('refund'))){
+    state.orderQuery = {
+      tab: r.params.get('tab') || 'all',
+      kw: r.params.get('kw') || '',
+      status: r.params.get('status') || '',
+      refund: r.params.get('refund') || '',
+      start: '', end: '', page: 1
+    };
+  }
+  render();
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', onRouteChange);
+if(!location.hash) history.replaceState(null, '', '#/dashboard');
+onRouteChange();
+</script>
+</body>
+</html>
