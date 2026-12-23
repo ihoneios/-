@@ -7,7 +7,14 @@
 | 风格 | REST + JSON；UTF-8；请求 / 响应 `Content-Type: application/json`（上传接口为 `multipart/form-data`） |
 | 关联文档 | [PRD](./PRD.md) · [数据模型](./DATA_MODEL.md) · [页面清单](./PAGES.md) |
 
-> **实现状态（2026-12-23，阶段二完成）**：按数据库 v3.0 口径，已实现并冻结 **U01–U06、A01–A04、A53–A59**（共 17 个接口）；后台账号与买家合并到 `users` 表（`role IN ('operator','super_admin')`），`display_name` 是 `nickname` 的计算属性，接口路径与响应字段不变。鉴权限流：登录失败按**账号 + IP 双维度** 5 次 / 10 分钟锁定；注册按同 IP 10 次 / 10 分钟锁定，均返回 `429 RATE_LIMITED` + `Retry-After`。其余接口按阶段三、四实现，详见 `docs/阶段报告/阶段二-鉴权.md`。
+> **实现状态（2026-12-23，阶段三完成）**：按数据库 v3.0 口径，已实现并冻结 **U01–U09、U12–U16、U36–U39、A01–A04、A06–A10、A22–A28、A41–A52、A53–A59**（共 53 个接口 / 41 个 OpenAPI path）；其余交易接口（U17–U35、A05、A29–A40）在阶段四实现。详见 `docs/阶段报告/阶段一-数据库与后端骨架.md`、`阶段二-鉴权.md`、`阶段三-商品分类与上传接口.md`。
+>
+> **v3.0 口径覆盖本文 v2.0 正文的差异**（以数据库设计文档 v3.0 与上述阶段报告为准，阶段七统一审校）：
+> - **分类恢复两级**：`GET /categories` 返回两级树（含 `level` 生成列，只读）；`POST/PATCH /admin/categories` 接受 `parent_id`（必须为启用的一级分类），删除有子级返回 `409 CATEGORY_HAS_CHILDREN`；`CATEGORY_DEPTH_EXCEEDED` 不再使用。商品只挂叶子分类；按一级筛选展开启用二级。
+> - **已移除 IP / 角色 / 标签**：U10、U11、A11–A21 不再存在；`ProductCard` 不再含 `ip / character / tags`。
+> - **字段映射**：接口沿用 `studio_name` / `description`（减少前端契约变动），内部映射到 `products.circle_name` / `products.detail_html`；`AdminProductListItem` 增 `total_stock / has_unlimited / low_stock`（对应 `products.stock_total / has_unlimited_stock`）。
+> - **轮播字段改版**：v3.0 无 `image_url`，改为 `theme ∈ {A,B,C}` + `eyebrow / sub_copy / link_type`；同时启用 ≤5、总数 ≤10，外链须 `https://`，站内须 `/` 开头；A06 上传仍可正常落盘与静态访问。
+> - **鉴权限流**：登录失败按账号 + IP 双维度 5 次 / 10 分钟锁定；注册按同 IP 10 次 / 10 分钟锁定，均返回 `429 RATE_LIMITED` + `Retry-After`；后台账号合并到 `users` 表（`display_name` 是 `nickname` 的计算属性）。
 
 **v2.0 变更摘要**（相对 v1.0；接口前缀与既有接口路径不变，未提及部分同 v1.0）
 

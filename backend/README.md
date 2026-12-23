@@ -1,7 +1,7 @@
 # 次元小铺（acg-mall）后端 · 本地运行说明
 
 > 数据库口径：**v3.0**（《动漫周边商城数据库设计文档》+ `docs/sql/schema_sqlite.sql`）。
-> 阶段一（数据库与后端骨架）完成后，业务接口在阶段二～阶段四逐步补齐，路由表见 `app/api/router.py`。
+> 阶段一～阶段三（数据库骨架、鉴权、商品/分类/上传/内容/收藏）已完成，交易接口在阶段四补齐，路由表见 `app/api/router.py`。
 
 ## 1. 环境准备（在 `backend/` 目录）
 
@@ -65,10 +65,19 @@ alembic current          # 当前版本，应为 3f8c1d2a9b47
 - v3.0 管理员与买家同在 `users` 表，按 `role` 区分；JWT 带 `scope / role / ver`，每次请求回库校验 `role / status / token_version`。禁用、降级、改密、重置密码均递增 `token_version` 使旧令牌立即失效。
 - 限流：登录失败按账号 + IP 双维度 5 次 / 10 分钟；注册按同 IP 10 次 / 10 分钟；触发返回 `429 RATE_LIMITED` + `Retry-After`（进程内存储，多实例需换 Redis）。
 
+### 商品 / 分类 / 内容 / 上传 / 收藏（阶段三已冻结）
+
+- 公开：`/home`（6 字段）、`/settings/public`、`/categories`（两级树，`level` 为生成列只读）、`/banners`、`/announcements`、`/products`、`/products/{id}`、`/presale?tab=presale|new`、`/favorites`；`/ips`、`/tags` 已移除。
+- 后台：`/admin/categories`、`/admin/products`、`/admin/skus/{id}/stock`、`/admin/uploads/images`、`/admin/banners`、`/admin/announcements`、`/admin/settings`（PUT 仅超管）。
+- 接口字段沿用 `studio_name / description`，对应数据库 `products.circle_name / detail_html`；轮播用 `theme / eyebrow / sub_copy / link_type`（无 `image_url`）。
+- 商品保存、SKU 库存调整后调用 `recalc_product_summary` 重算 `price_min / price_max / stock_total / has_unlimited_stock`；库存类变更不刷新 `products.updated_at`。
+- 上传 `POST /admin/uploads/images`：Pillow 按文件头识别 JPEG/PNG/WEBP、≤5 MB、≤4000 万像素，落盘 `UPLOAD_DIR/YYYYMM/<uuid>.<ext>`，静态挂载 `/uploads`。
+- 所有后台写操作（分类 / 商品 / 库存 / 轮播 / 公告 / 设置）在同一事务内写 `admin_audit_logs`。
+
 ## 5. 测试
 
 ```bash
-.venv/Scripts/python.exe -m pytest          # 阶段二：39 passed（结构 4 + 种子 7 + Alembic 1 + 健康检查 4 + 鉴权 23）
+.venv/Scripts/python.exe -m pytest          # 阶段三：57 passed（结构 4 + 种子 7 + Alembic 1 + 健康检查 4 + 鉴权 23 + 商品分类/内容/上传/收藏 18）
 .venv/Scripts/python.exe docs/sql/verify_sqlite.py   # 在项目根目录跑：139/139
 ```
 
@@ -81,13 +90,15 @@ alembic current          # 当前版本，应为 3f8c1d2a9b47
 ```
 backend/
 ├── app/
-│   ├── api/router.py      # v3.0 路由汇总（阶段一为空，阶段二～四挂载）
+│   ├── api/router.py      # v3.0 路由汇总（阶段二～三已挂载，阶段四继续补交易）
 │   ├── core/              # config / errors / security / rate_limit / timeutil / deps / defaults
 │   ├── db/                # base（命名约定 + NOW_SQL）/ session（SQLite PRAGMA）/ types（IdType/JSONType/UTCDateTime/BoolType）
 │   ├── models/            # 17 表 ORM，与 DDL 逐项等价
-│   └── schemas/           # common.py（统一错误体 + 分页）；业务 schema 阶段二起逐步补
+│   ├── schemas/           # common / auth / admin_ops / catalog / content
+│   └── services/          # audit / auth / admin_account / taxonomy / product / catalog / favorite /
+│                          # settings / upload / admin_content（阶段四补 cart / address / order）
 ├── alembic/versions/      # 仅 3f8c1d2a9b47（v3.0 基线）
 ├── legacy_v2/             # v2.0 旧实现归档（只读参考，禁止导入）
 ├── scripts/seed.py        # v3.0 幂等种子
-└── tests/                 # 基座 + 结构/种子/Alembic/健康检查
+└── tests/                 # 基座 + 结构/种子/Alembic/健康检查/鉴权/商品分类/内容/上传/收藏
 ```
