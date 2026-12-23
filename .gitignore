@@ -1,6 +1,7 @@
 # 本地项目数据 / 缓存
 .workbuddy/
 .pytest_cache/
+.pytest_tmp/
 __pycache__/
 *.pyc
 *.pyo

@@ -7,6 +7,8 @@
 | ORM / 迁移 | SQLAlchemy 2.x + Alembic |
 | 关联文档 | [PRD](./PRD.md) · [接口清单](./API.md) · [页面清单](./PAGES.md) |
 
+> ⚠️ **实现状态（2026-12-23，阶段一完成后补记）**：本文件是 v2.0 时期的模型说明，**已不作为编码口径**。当前实现的唯一依据是《[动漫周边商城数据库设计文档](./动漫周边商城数据库设计文档.md)》v3.0 与 `docs/sql/schema_sqlite.sql`（17 表 / 19 外键含 3 复合 / 51 显式索引 / 6 UNIQUE / 143 CHECK / 1 生成列），ORM 已与之逐项对齐并有测试锁定（`backend/tests/test_schema_structure.py`）。本文件正文将于阶段七统一按 v3.0 审校回写。
+
 > 通用约定：主键统一 `BIGSERIAL`；所有表带 `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`（下文不再重复，除纯关联表外），可变表带 `updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`（由 ORM 自动维护）；金额字段统一为**整数分**，列名不带 `_cents` 后缀，以注释标明；枚举用 `VARCHAR + CHECK` 约束（便于迁移与可读性）。
 
 **v2.0 变更摘要**（相对 v1.0）：① 新增 `product_favorites`（商品收藏）；② `products` 新增 `presale_end_at`（预售截单时间）；③ `categories` 改为**一级平铺**，`parent_id` 保留且恒为 `NULL`；④ `ips / characters / tags` 及 `products.ip_id / character_id` 作为扩展字段保留，前台不展示；⑤ 订单状态枚举不变，仅对外文案调整（`shipped` →「待收货」，已退款归入「已取消」展示）；⑥ 站点设置新增 `shop.presale_notice`（键值表无结构变化）。其余表结构与 v1.0 一致。

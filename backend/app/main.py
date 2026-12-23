@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import asyncio
-import logging
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,48 +9,26 @@ from fastapi.staticfiles import StaticFiles
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
-from app.db.session import SessionLocal
-from app.services import order_service
+from app.db.session import engine
 
-logger = logging.getLogger("acg_mall")
-
-
-def _close_expired_sync() -> int:
-    """同步执行一轮超时订单关闭（在线程池中运行，不阻塞事件循环）。"""
-    with SessionLocal() as db:
-        return order_service.close_expired_orders(db)
-
-
-async def _order_closer_loop(interval_seconds: int) -> None:
-    while True:
-        await asyncio.sleep(interval_seconds)
-        try:
-            closed = await asyncio.to_thread(_close_expired_sync)
-            if closed:
-                logger.info("已自动关闭 %s 笔超时未支付订单", closed)
-        except Exception:  # pragma: no cover - 后台任务异常不应影响服务
-            logger.exception("超时订单扫描失败")
+API_VERSION = "3.0.0"
 
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
-    closer_task: asyncio.Task | None = None
-    if settings.order_closer_enabled and settings.order_closer_interval_seconds > 0:
-        closer_task = asyncio.create_task(_order_closer_loop(settings.order_closer_interval_seconds))
-    try:
-        yield
-    finally:
-        if closer_task is not None:
-            closer_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await closer_task
+    """应用级资源启停。
+
+    阶段一骨架只保留占位；未支付订单超时关闭的后台扫描任务在阶段四（交易链路）接入，
+    届时在此启动 / 取消 asyncio 任务（对应 settings.order_closer_enabled）。
+    """
+    yield
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
-        version="1.0.0",
-        description="次元小铺（acg-mall）API —— 动漫周边 / 同人制品商城",
+        version=API_VERSION,
+        description="次元小铺（acg-mall）API —— 动漫周边 / 同人制品商城（数据库 v3.0）",
         lifespan=_lifespan,
     )
     app.add_middleware(
@@ -70,9 +46,16 @@ def create_app() -> FastAPI:
 
     app.include_router(api_router, prefix=settings.api_prefix)
 
-    @app.get("/health", tags=["运维"])
     def health() -> dict[str, str]:
-        return {"status": "ok", "env": settings.env}
+        """存活检查：进程可用 + 数据库可连接（不校验表结构）。"""
+        with engine.connect() as conn:
+            conn.exec_driver_sql("SELECT 1")
+        return {"status": "ok", "env": settings.env, "version": API_VERSION}
+
+    # 技术文档 / 部署脚本的约定路径是根级 `/health`；实施方案验收清单写作 `/api/v1/health`，
+    # 两者同时暴露（同一实现），避免运维脚本与联调脚本各写一套。
+    app.add_api_route("/health", health, methods=["GET"], tags=["运维"])
+    app.add_api_route(f"{settings.api_prefix}/health", health, methods=["GET"], tags=["运维"])
 
     return app
 

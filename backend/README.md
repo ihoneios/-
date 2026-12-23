@@ -1,0 +1,86 @@
+# 次元小铺（acg-mall）后端 · 本地运行说明
+
+> 数据库口径：**v3.0**（《动漫周边商城数据库设计文档》+ `docs/sql/schema_sqlite.sql`）。
+> 阶段一（数据库与后端骨架）完成后，业务接口在阶段二～阶段四逐步补齐，路由表见 `app/api/router.py`。
+
+## 1. 环境准备（在 `backend/` 目录）
+
+```bash
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install --no-cache-dir -r requirements.txt   # Windows
+# macOS / Linux: source .venv/bin/activate && pip install --no-cache-dir -r requirements.txt
+```
+
+本地配置（可选）：复制 `.env.example` 为 `.env`，按需改 `DATABASE_URL` / `JWT_SECRET` / `UPLOAD_DIR`。
+不建 `.env` 时默认连 `backend/acg_mall.db`，`ENV=development`。
+
+## 2. 建库的三条路径（按场景选一条）
+
+| 场景 | 做法 |
+|---|---|
+| **新库（推荐，与 DDL 完全等价）** | `alembic upgrade head`，或直接执行 `docs/sql/schema_sqlite.sql` / `schema_postgres.sql` |
+| **旧 v2.0 库升级** | `python docs/sql/migrate_v2_to_v3.py --src acg_mall.v2.bak.db --dst acg_mall.db`（带数据迁移与校验），随后 `alembic stamp head` |
+| **已有 v3.0 库但没迁移记录** | 仅 `alembic stamp head`（不要 `upgrade`，会重复建表） |
+
+Alembic 收敛为**单一基线版本** `3f8c1d2a9b47`（v3.0）。v2.0 的两个历史迁移（`b4d7a243d624`、`c1f0a9b2d7e4`）已移入 `legacy_v2/alembic_versions/`，**不再参与运行**（Alembic 会递归扫描 `alembic/versions/`，放子目录会导致父版本找不到而报错）。
+
+```bash
+alembic upgrade head     # 空库建到 v3.0
+alembic downgrade base   # 回退到空库（仅保留 alembic_version）
+alembic current          # 当前版本，应为 3f8c1d2a9b47
+```
+
+> ⚠️ `alembic revision --autogenerate` **不会**生成两类对象：列内匿名 `CheckConstraint`（`schema_sqlite.sql` 中的列级 `CHECK (...)`）与表达式索引（`text("col DESC")` 这类列）。新增 / 修改模型后请人工核对这两项，并跑 `pytest tests/test_alembic_baseline.py`（与 DDL 做结构零差异断言）。
+
+## 3. 种子数据（幂等，可重复执行）
+
+```bash
+.venv/Scripts/python.exe scripts/seed.py
+```
+
+输出「本次新建：…」为 0 即表示无缺口。演示账号：
+
+| 角色 | 账号 | 口令 |
+|---|---|---|
+| 超管 | `admin` | `Admin@123456` |
+| 运营 | `operator` | `Operator@123456` |
+| 买家 | `demo@example.com` | `Demo@123456` |
+
+说明：设置按 key 补、账号按 email / username 判重、分类按 parent+name 判重、商品按 title 判重、公告按 title 判重；**轮播若库中已有任何一条则整体跳过**（避免与旧库数据叠加超过启用上限）。
+
+## 4. 启动与自检
+
+```bash
+.venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8000
+```
+
+- 健康检查：`GET http://127.0.0.1:8000/health`（`/api/v1/health` 同一实现）→ `{"status":"ok","env":"development","version":"3.0.0"}`
+- 接口文档：`http://127.0.0.1:8000/docs`
+- 静态图片：`/uploads/**` 映射到 `UPLOAD_DIR`（默认 `backend/uploads`）
+
+## 5. 测试
+
+```bash
+.venv/Scripts/python.exe -m pytest          # 阶段一：16 passed（结构 4 + 种子 7 + Alembic 1 + 健康检查 4）
+.venv/Scripts/python.exe docs/sql/verify_sqlite.py   # 在项目根目录跑：139/139
+```
+
+- 测试库由 `docs/sql/schema_sqlite.sql` 现场建立（不再 `create_all`），每次用例前重建。
+- 临时文件用 `conftest.py` 的 `work_tmp` fixture，**不要用 pytest 自带 `tmp_path`**（它会在下次运行时清理系统 Temp 旧目录，在本项目的受限环境下会被拦截）。
+- `tests/schema_utils.py` 提供结构签名抽取：`signature(conn)` / `diff_signatures(expected, actual)` / `totals(sig)`，后续阶段的迁移与模型改动都用它做对拍。
+
+## 6. 目录约定
+
+```
+backend/
+├── app/
+│   ├── api/router.py      # v3.0 路由汇总（阶段一为空，阶段二～四挂载）
+│   ├── core/              # config / errors / security / rate_limit / timeutil / deps / defaults
+│   ├── db/                # base（命名约定 + NOW_SQL）/ session（SQLite PRAGMA）/ types（IdType/JSONType/UTCDateTime/BoolType）
+│   ├── models/            # 17 表 ORM，与 DDL 逐项等价
+│   └── schemas/           # common.py（统一错误体 + 分页）；业务 schema 阶段二起逐步补
+├── alembic/versions/      # 仅 3f8c1d2a9b47（v3.0 基线）
+├── legacy_v2/             # v2.0 旧实现归档（只读参考，禁止导入）
+├── scripts/seed.py        # v3.0 幂等种子
+└── tests/                 # 基座 + 结构/种子/Alembic/健康检查
+```
