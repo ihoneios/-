@@ -2,10 +2,18 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v2.0（2026-12-23，替代 v1.0） |
+| 文档版本 | v2.0（2026-12-23，替代 v1.0）；**阶段七审校（2026-12-24）：正文 P16–P18、A10、A11–A21、标记与商品扩展字段为旧版口径，实际实现以本文顶部「阶段七修订摘要」与 `frontend/src/app/router.tsx` 为准** |
 | 前端形态 | 前台：移动端优先的响应式 H5（单页应用）；后台：PC 端管理系统（同一 SPA 内 `/admin` 独立布局与路由守卫，基于 Ant Design v5） |
 | 技术栈 | 前台：React 18 + TypeScript + Vite + React Router v6 + TanStack Query v5 + Zustand（登录态 / 游客购物车）+ Tailwind CSS；后台：React + **Ant Design v5**（`antd` + `@ant-design/icons`）+ 布局参考 Ant Design Pro；图表 Recharts；Markdown 渲染 `react-markdown` + `rehype-sanitize` |
 | 关联文档 | [PRD](./PRD.md) · [数据模型](./DATA_MODEL.md) · [接口清单](./API.md) |
+
+> **阶段七修订摘要（2026-12-24，验收审校）**——正文 v2.0 页面清单与下面实际实现存在差异，逐段全文重写不在本次验收范围；实际路由与权限以 `frontend/src/app/router.tsx` 为准：
+>
+> - **已删除的页面与路由**：`/announcements`（P16）、`/announcements/:id`（P17）、`/about`（P18）于阶段五移除；A10 `/admin/ips`（IP 与角色管理）与 A11–A21 扩展页、商品编辑「关联 IP / 角色 / 标签」分组及 `GET /admin/ips`、`GET /admin/tags` 于阶段六移除（数据库 v3.0 已删 `ips`、`characters`、`tags`、`product_tags` 与 `admin_users`）。
+> - **前台实际路由**：`/`、`/products`、`/products/:id`、`/presale`（`?tab=presale|new`，新增）、`/cart`、`/checkout`（需登录）、`/pay/:orderNo`、`/pay-result/:orderNo`、`/orders`、`/orders/:orderNo`、`/account`（新增）、`/account/addresses`（新增）、`/account/favorites`（新增）、`/login`、`/register`（独立全屏）、`*` 404；页面代号 S01–S14。
+> - **后台实际路由**（均需管理员，`/admin` 为 Ant Design v5 布局，索引重定向 `/admin/dashboard`）：`/admin/login`、`/admin/dashboard`、`/admin/products`、`/admin/products/new`、`/admin/products/:id/edit`、`/admin/categories`、`/admin/orders`（`?tab=refund` 等筛选）、`/admin/orders/:orderNo`（`?refund=1` 自动打开退款审核）、`/admin/inventory`、`/admin/customers`（`?tab=admins` 管理员账号、`?tab=logs` 操作日志，仅超管可见/可访问）、`/admin/banners`、`/admin/announcements`、`/admin/settings`、`/admin/accounts`（仅超管）、`/admin/audit-logs`（仅超管）、`/admin/forbidden`（403）、`*` 404。运营越权访问受控页跳 `/admin/forbidden`。
+> - **交互与字段口径**：结算页提交订单为模拟下单（`client_token` 幂等）；`/pay/:orderNo` 支付成功后停留在本页切换成功态（不自动跳转），`/pay-result/:orderNo` 可单独访问；订单退款审核前 `refund.amount` 为 0；商品详情库存字段为 `total_stock`；首页看板 `order_count = paid_order_count = 区间内支付成功订单数`（已退款/已取消不计）。
+> - 验收证据：`docs/阶段报告/阶段七-联调与验收.md`（API 108/108、UI 链路 22/23 + 1 项脚本误判复核、53 页截图走查 53/53、数据对账 0 异常）。
 
 ---
 

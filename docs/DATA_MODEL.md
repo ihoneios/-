@@ -2,12 +2,25 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v2.0（2026-12-23，替代 v1.0） |
+| 文档版本 | v2.0（2026-12-23，替代 v1.0；**旧版**：2026-12-24 阶段七审校标注，已被数据库设计文档 v3.0 取代） |
 | 数据库 | PostgreSQL 16（开发 / 测试环境可用 SQLite） |
 | ORM / 迁移 | SQLAlchemy 2.x + Alembic |
 | 关联文档 | [PRD](./PRD.md) · [接口清单](./API.md) · [页面清单](./PAGES.md) |
 
-> ⚠️ **实现状态（2026-12-23，阶段一完成后补记）**：本文件是 v2.0 时期的模型说明，**已不作为编码口径**。当前实现的唯一依据是《[动漫周边商城数据库设计文档](./动漫周边商城数据库设计文档.md)》v3.0 与 `docs/sql/schema_sqlite.sql`（17 表 / 19 外键含 3 复合 / 51 显式索引 / 6 UNIQUE / 143 CHECK / 1 生成列），ORM 已与之逐项对齐并有测试锁定（`backend/tests/test_schema_structure.py`）。本文件正文将于阶段七统一按 v3.0 审校回写。
+> ⚠️ **旧版说明与阶段七审校结论（2026-12-24）**：本文件是 v2.0 时期的模型说明，**正文（含 ER 图与字段表）仅作历史对照，不再作为编码口径**。当前实现的唯一依据是《[动漫周边商城数据库设计文档](./动漫周边商城数据库设计文档.md)》v3.0 与 `docs/sql/schema_sqlite.sql`（实际运行库已对齐：**17 表 / 19 外键含 3 复合 / 51 显式索引 / 6 UNIQUE / 143 CHECK / 1 生成列**），并由 `backend/tests/test_schema_structure.py` 逐项锁定、`docs/sql/verify_sqlite.py` 139/139 校验。阶段七按实施方案 §5 口径完成审校，**v2.0 → v3.0 修订摘要**如下：
+>
+> | # | v2.0（本文件正文） | v3.0 实现口径 |
+> |---|---|---|
+> | 1 | 22 张表；`admin_users` 独立管理员表 | **17 张表**：删除 `admin_users`，管理员并入 `users`（`role IN ('operator','super_admin')` + `username`，部分唯一索引） |
+> | 2 | `ips / characters / tags / product_tags` 及商品 `ip_id / character_id` | **全部删除**（含相关接口 U10/U11、A11–A21 与后台 IP/标签页）；商品新增 `studio_name / product_type / sale_mode / presale_end_at / estimated_ship_at / stock_total / has_unlimited_stock / sort_weight / is_featured` 等字段 |
+> | 3 | `skus`、`product_favorites` 表名 | 重命名为 **`product_skus`、`favorites`**（接口字段名 `sku_id` / `product_id` / `is_favorited` 保持不变） |
+> | 4 | `categories` 一级平铺（`parent_id` 恒为 `NULL`） | **两级分类**：`level` 为生成列（1/2，只读）；商品只挂叶子分类；一级分类筛选展开子级 |
+> | 5 | `banners.image_url` | 移除图片列，改 `eyebrow / sub_copy / theme(A/B/C) / link_type(page/product/category/presale/external) / link_url`；同时生效 ≤5、总数 ≤10 |
+> | 6 | 库存流水 `operator_admin_id` | 改为 `operator_id`（指向 `users.id`），非 `admin_adjust` 流水强制 `order_id` 非空且 `operator_id` 为空；`inventory_logs` 为 append-only，SKU 库存可由「基线 + Σdelta」复算 |
+> | 7 | `admin_audit_logs.admin_id` 指向 `admin_users` | 指向 `users.id`；写操作均落审计（`order.ship` / `order.refund_approve` 等 7 类动作） |
+> | 8 | 约束密度 | 19 外键（含 3 条复合外键：`order_items(sku_id, product_id)`、`payments(order_id, user_id)` 等）、6 个 UNIQUE、143 个 CHECK、1 个生成列、51 个显式索引（另有 8 个自动索引） |
+>
+> 对账口径（§5.6 一致性等式、§4.6 商品汇总 4 字段、§5.5 库存与流水、金额等式 1–6、销量/库存复算）已在阶段七用真实联调数据全量验证通过，详见 `docs/阶段报告/阶段七-联调与验收.md`；各阶段差异回写另见 `docs/动漫周边商城开发技术文档.md` §0.3。
 
 > 通用约定：主键统一 `BIGSERIAL`；所有表带 `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`（下文不再重复，除纯关联表外），可变表带 `updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`（由 ORM 自动维护）；金额字段统一为**整数分**，列名不带 `_cents` 后缀，以注释标明；枚举用 `VARCHAR + CHECK` 约束（便于迁移与可读性）。
 

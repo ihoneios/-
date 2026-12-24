@@ -2,18 +2,22 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v2.0（2026-12-23，替代 v1.0；接口前缀仍为 `/api/v1`） |
+| 文档版本 | v2.1（2026-12-24，阶段七验收审校：正文保留 v2.0 契约，v3.0 实现差异以顶部「实现状态 / 阶段回写」为准；接口前缀仍为 `/api/v1`） |
 | Base URL | `/api/v1`（本地开发 `http://localhost:8000/api/v1`） |
 | 风格 | REST + JSON；UTF-8；请求 / 响应 `Content-Type: application/json`（上传接口为 `multipart/form-data`） |
 | 关联文档 | [PRD](./PRD.md) · [数据模型](./DATA_MODEL.md) · [页面清单](./PAGES.md) |
 
-> **实现状态（2026-12-24，阶段四完成）**：按数据库 v3.0 口径，已实现并冻结 **U01–U09、U12–U39、A01–A10、A22–A59**（全部业务接口，共 69 个 OpenAPI path）；阶段五已完成前台页面、阶段六已完成后台页面（Ant Design v5 迁移），仅余联调验收（阶段七）。详见 `docs/阶段报告/阶段一-数据库与后端骨架.md`、`阶段二-鉴权.md`、`阶段三-商品分类与上传接口.md`、`阶段四-购物车地址与订单.md`。
+> **实现状态（2026-12-24，阶段四完成）**：按数据库 v3.0 口径，已实现并冻结 **U01–U09、U12–U39、A01–A10、A22–A59**（全部业务接口，共 69 个 OpenAPI path）；阶段五已完成前台页面、阶段六已完成后台页面（Ant Design v5 迁移）、阶段七已完成联调与验收（2026-12-24，见下方「阶段七回写」）。详见 `docs/阶段报告/阶段一-数据库与后端骨架.md`、`阶段二-鉴权.md`、`阶段三-商品分类与上传接口.md`、`阶段四-购物车地址与订单.md`。
 >
 > **前台页面实现回写（2026-12-24，阶段五完成）**：前台 S01–S14 共 14 个页面已按 `prototype/storefront.html`、UI/UX 规范 v1.1 与本文 v3.0 契约重做并接入 U01–U09、U12–U39 全部前台接口（后端 69 个 path 未改动）。前台路由：移除 `/announcements`、`/announcements/:id`、`/about`，新增 `/presale`、`/account/favorites`；登录/注册为顶层全屏页；列表参数统一为 `?category=&q=&sort=&page=`，结算支持 `?mode=buy&sku_id=&qty=`，订单列表 `?status=&page=`。详情与验收见 `docs/阶段报告/阶段五-前台页面.md`。
 >
 > **后台页面实现回写（2026-12-24，阶段六完成）**：后台 15 个页面已按 `prototype/admin.html` 与 Ant Design v5 重写并接入全部后台接口（A01–A10、A22–A59，后端 69 个 path 未改动）：`antd@5` + `@ant-design/icons@5` + `ConfigProvider zhCN`（主色 `#1677ff`）+ `.admin-root` 隔离；`AdminLayout` 改为 AntD Layout/Menu（208px `#001529` 侧栏、≤860px 收为 64px、56px 白顶栏）；覆盖 A01 登录、A02 看板、A03 分类、A04/A05 商品（规格 SKU 编辑与上架校验）、A06/A07 订单（发货 / 退款审核 / 关闭 / 完成）、A08 用户与管理员账号（管理员 Tab 仅超管）、A09 轮播，以及库存流水、公告管理、站点设置（超管可写、运营只读）、操作日志（超管）；已删除 v2 遗留的 IP / 标签页与菜单、旧 `AdminUI` 与 `src/types/admin.ts`。前端 `typecheck` 0 错、`build` 通过，无头 Chrome 走查 28/28 通过（超管 / 运营权限矩阵：运营访问管理员账号与操作日志 403）。详情与验收见 `docs/阶段报告/阶段六-后台页面.md`。
 >
-> **v3.0 口径覆盖本文 v2.0 正文的差异**（以数据库设计文档 v3.0 与上述阶段报告为准，阶段七统一审校）：
+> **联调验收回写（2026-12-24，阶段七完成）**：前后端联调与验收已全部通过——后端 `pytest` 75 项全绿、`docs/sql/verify_sqlite.py` 139/139、迁移脚本在备份库复跑通过、OpenAPI 实测 69 个 path 与本文已实现清单一致；在副本库上完成 API 全链路 **108/108** 项断言（注册/登录/改密/令牌刷新、浏览检索与预售、收藏、游客购物车合并、地址、预览、下单幂等、模拟支付、发货、确认收货、退款通过〔回补与不回补库存〕、退款拒绝、买家取消、后台关闭、超时自动关单、手工调库存、看板与列表筛选、运营越权 403、登录限流 429、审计），数据对账（§4.6 汇总漂移 / §5.5 库存与流水 / §5.6 对账 SQL / 金额等式 1–6 / 库存与销量复算）全部 0 行异常；浏览器 UI 走查 22/23（1 项为脚本选择器误判，已复核截图与 DOM）、页面截图走查 53/53（桌面 1440、移动 390、后台 1024/800 均无横向溢出、0 控制台错误）。记录见 `docs/阶段报告/阶段七-联调与验收.md`。
+>
+> **正文旧口径提示（阶段七审校）**：本文正文仍为 v2.0 时编写，以下内容**不再适用**：§4 中的 `GET /ips`（U10）、`GET /tags`（U11）与后台 `A11–A21`（IP / 角色 / 标签）已随数据库 v3.0 删除；§6 提到的 `admin_users.token_version` 已合并为 `users.token_version`（买家与管理员共用，按 `role` 区分）；`categories` 已恢复两级（非「一级平铺」）。实际接口、字段与错误码以本文顶部阶段三/四回写 + `backend` OpenAPI（`/openapi.json`）为准。
+>
+> **v3.0 口径覆盖本文 v2.0 正文的差异**（以数据库设计文档 v3.0 与上述阶段报告为准，阶段七已完成审校）：
 > - **分类恢复两级**：`GET /categories` 返回两级树（含 `level` 生成列，只读）；`POST/PATCH /admin/categories` 接受 `parent_id`（必须为启用的一级分类），删除有子级返回 `409 CATEGORY_HAS_CHILDREN`；`CATEGORY_DEPTH_EXCEEDED` 不再使用。商品只挂叶子分类；按一级筛选展开启用二级。
 > - **已移除 IP / 角色 / 标签**：U10、U11、A11–A21 不再存在；`ProductCard` 不再含 `ip / character / tags`。
 > - **字段映射**：接口沿用 `studio_name` / `description`（减少前端契约变动），内部映射到 `products.circle_name` / `products.detail_html`；`AdminProductListItem` 增 `total_stock / has_unlimited / low_stock`（对应 `products.stock_total / has_unlimited_stock`）。

@@ -1,25 +1,36 @@
-# 本地项目数据 / 缓存
+# ==================== 本地项目数据 / 缓存 ====================
 .workbuddy/
 .pytest_cache/
 .pytest_tmp/
+
+# ==================== Python 缓存 ====================
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
+*$py.class
 
-# Python 虚拟环境与本地配置
-backend/.venv/
+# ==================== Python 虚拟环境 ====================
+venv/
+.venv/
+
+# ==================== Node 依赖与构建产物 ====================
+node_modules/
+dist/
+dist-ssr/
+
+# ==================== 环境变量文件 ====================
+# 忽略真实环境变量文件（.env / .env.local / .env.production 等），保留示例文件
 .env
-.env.local
+.env.*
+!.env.example
 
-# 数据库（运行库与备份库均不入库；结构见 docs/sql/schema_*.sql，演示数据由 backend/scripts/seed.py 生成）
+# ==================== 数据库（运行库与备份库） ====================
+# 结构见 docs/sql/schema_*.sql，演示数据由 backend/scripts/seed.py 生成
 *.db
+*.db-shm
+*.db-wal
 *.sqlite3
 
-# 上传文件（种子占位图由 scripts/seed.py 生成，不入库）
+# ==================== 上传目录中的运行时文件 ====================
+# 种子占位图与用户上传图片均为运行时生成，不入库；仅保留目录占位文件
 backend/uploads/*
 !backend/uploads/.gitkeep
-
-# 前端依赖与构建产物
-frontend/node_modules/
-frontend/dist/
-frontend/.env.local
