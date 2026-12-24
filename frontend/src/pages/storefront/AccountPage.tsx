@@ -1,25 +1,52 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import {
+  Box,
+  Check,
   ChevronRight,
-  FileText,
-  HelpCircle,
-  KeyRound,
+  Clock,
+  Heart,
+  Info,
+  Lock,
   LogOut,
   MapPin,
   Package,
   Pencil,
+  Store,
   Truck,
   Wallet,
 } from "lucide-react";
 import { ApiError } from "@/api/http";
+import { addressApi } from "@/api/addresses";
 import { authApi } from "@/api/auth";
-import { ConfirmDialog, Field, Modal, Spinner } from "@/components/ui";
+import { favoriteApi } from "@/api/favorites";
+import { orderApi } from "@/api/orders";
+import { ConfirmDialog, Modal, Spinner } from "@/components/ui";
 import { checkPassword, fieldErrorsFromDetails } from "@/lib/validation";
-import { formatDateTime } from "@/lib/time";
 import { useAuthStore } from "@/stores/auth";
 import { toast } from "@/stores/toast";
+
+interface OrderCounts {
+  all: number;
+  pending_payment: number;
+  paid: number;
+  shipped: number;
+  completed: number;
+  closed: number;
+}
+
+async function fetchOrderCounts(): Promise<OrderCounts> {
+  const statuses = ["all", "pending_payment", "paid", "shipped", "completed", "closed"] as const;
+  const results = await Promise.all(
+    statuses.map((status) => orderApi.list({ status, page: 1, page_size: 1 })),
+  );
+  const out = {} as OrderCounts;
+  statuses.forEach((s, i) => {
+    out[s] = results[i].total;
+  });
+  return out;
+}
 
 export function AccountPage() {
   const navigate = useNavigate();
@@ -29,99 +56,173 @@ export function AccountPage() {
   const logout = useAuthStore((s) => s.logout);
 
   const [nickOpen, setNickOpen] = useState(false);
-  const [nickname, setNickname] = useState(user?.nickname ?? "");
+  const [nickInput, setNickInput] = useState("");
   const [nickError, setNickError] = useState<string | null>(null);
-  const [nickSaving, setNickSaving] = useState(false);
-
   const [pwdOpen, setPwdOpen] = useState(false);
   const [oldPwd, setOldPwd] = useState("");
   const [newPwd, setNewPwd] = useState("");
-  const [confirmPwd, setConfirmPwd] = useState("");
-  const [pwdErrors, setPwdErrors] = useState<Record<string, string>>({});
-  const [pwdSaving, setPwdSaving] = useState(false);
-
+  const [newPwd2, setNewPwd2] = useState("");
+  const [pwdErrors, setPwdErrors] = useState<{ oldPwd?: string; newPwd?: string; newPwd2?: string }>({});
   const [logoutOpen, setLogoutOpen] = useState(false);
 
-  if (!user) return null;
-
-  const avatarChar = (user.nickname || user.email || "?").slice(0, 1).toUpperCase();
-
-  const saveNickname = async () => {
-    const trimmed = nickname.trim();
-    if (!trimmed) {
-      setNickError("昵称不能为空");
-      return;
+  const meQuery = useQuery({
+    queryKey: ["me"],
+    queryFn: authApi.me,
+    enabled: !!user,
+    staleTime: 60_000,
+  });
+  useEffect(() => {
+    const me = meQuery.data;
+    if (!me || !user) return;
+    if (me.id !== user.id || me.nickname !== user.nickname || me.email !== user.email || me.status !== user.status) {
+      setUser(me);
     }
-    if (trimmed.length > 30) {
-      setNickError("昵称最多 30 个字符");
-      return;
-    }
-    setNickSaving(true);
-    try {
-      const updated = await authApi.updateMe({ nickname: trimmed });
+  }, [meQuery.data, user, setUser]);
+
+  const favoritesQuery = useQuery({
+    queryKey: ["favorites", "count"],
+    queryFn: () => favoriteApi.list({ page: 1, page_size: 1 }),
+    enabled: !!user,
+    staleTime: 30_000,
+  });
+  const addressesQuery = useQuery({
+    queryKey: ["addresses"],
+    queryFn: addressApi.list,
+    enabled: !!user,
+    staleTime: 30_000,
+  });
+  const countsQuery = useQuery({
+    queryKey: ["orders", "counts"],
+    queryFn: fetchOrderCounts,
+    enabled: !!user,
+    staleTime: 15_000,
+  });
+
+  const favoriteCount = favoritesQuery.data?.total ?? 0;
+  const addressCount = addressesQuery.data?.length ?? 0;
+  const counts: OrderCounts = countsQuery.data ?? {
+    all: 0,
+    pending_payment: 0,
+    paid: 0,
+    shipped: 0,
+    completed: 0,
+    closed: 0,
+  };
+
+  const shortcuts = [
+    { k: "pending_payment", label: "待付款", Icon: Wallet, n: counts.pending_payment },
+    { k: "paid", label: "待发货", Icon: Package, n: counts.paid },
+    { k: "shipped", label: "待收货", Icon: Truck, n: counts.shipped },
+    { k: "completed", label: "已完成", Icon: Check, n: counts.completed },
+    { k: "all", label: "全部订单", Icon: Store, n: counts.all },
+  ];
+
+  const closeNickModal = () => {
+    if (nickMutation.isPending) return;
+    setNickOpen(false);
+    setNickError(null);
+  };
+
+  const nickMutation = useMutation({
+    mutationFn: (nickname: string) => authApi.updateMe({ nickname }),
+    onSuccess: (updated) => {
       setUser(updated);
       toast.success("昵称已更新");
       setNickOpen(false);
-    } catch (e) {
-      if (e instanceof ApiError) {
-        const fe = fieldErrorsFromDetails(e.details);
-        setNickError(fe.nickname || e.message);
+      setNickError(null);
+      void queryClient.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: (e) => {
+      const err = e instanceof ApiError ? e : null;
+      if (err?.code === "VALIDATION_ERROR") {
+        const fe = fieldErrorsFromDetails(err.details);
+        setNickError(fe.nickname || err.message);
+      } else if (err?.code === "VALIDATION_ERROR" && err.message) {
+        setNickError(err.message);
       } else {
-        setNickError("保存失败，请稍后重试");
+        setNickError(err?.message || "昵称修改失败，请稍后重试");
       }
-    } finally {
-      setNickSaving(false);
+    },
+  });
+
+  const pwdMutation = useMutation({
+    mutationFn: (payload: { old_password: string; new_password: string }) => authApi.changePassword(payload),
+    onSuccess: () => {
+      setPwdOpen(false);
+      toast.success("密码已修改，请重新登录");
+      logout();
+      queryClient.clear();
+      navigate("/login", { replace: true });
+    },
+    onError: (e) => {
+      const err = e instanceof ApiError ? e : null;
+      if (err?.code === "AUTH_INVALID_CREDENTIALS") {
+        setPwdErrors({ oldPwd: err.message || "旧密码不正确" });
+      } else if (err?.code === "VALIDATION_ERROR") {
+        const fe = fieldErrorsFromDetails(err.details);
+        setPwdErrors({
+          oldPwd: fe.old_password,
+          newPwd: fe.new_password,
+        });
+      } else if (err?.code === "RATE_LIMITED") {
+        toast.error(err.message || "操作过于频繁，请稍后再试");
+      } else {
+        toast.error(err?.message || "密码修改失败，请稍后重试");
+      }
+    },
+  });
+
+  const openNickModal = () => {
+    setNickInput(user?.nickname || "");
+    setNickError(null);
+    setNickOpen(true);
+  };
+
+  const submitNick = (ev?: FormEvent) => {
+    ev?.preventDefault();
+    if (nickMutation.isPending) return;
+    const v = nickInput.trim();
+    if (!v) {
+      setNickError("昵称不能为空");
+      return;
     }
+    if (v.length > 30) {
+      setNickError("昵称最长 30 字");
+      return;
+    }
+    setNickError(null);
+    nickMutation.mutate(v);
   };
 
   const openPwdModal = () => {
     setOldPwd("");
     setNewPwd("");
-    setConfirmPwd("");
+    setNewPwd2("");
     setPwdErrors({});
     setPwdOpen(true);
   };
 
-  const savePassword = async () => {
-    const fe: Record<string, string> = {};
-    if (!oldPwd) fe.old_password = "请输入旧密码";
-    if (!newPwd) fe.new_password = "请输入新密码";
+  const closePwdModal = () => {
+    if (pwdMutation.isPending) return;
+    setPwdOpen(false);
+  };
+
+  const submitPwd = (ev?: FormEvent) => {
+    ev?.preventDefault();
+    if (pwdMutation.isPending) return;
+    const e: { oldPwd?: string; newPwd?: string; newPwd2?: string } = {};
+    if (!oldPwd) e.oldPwd = "请输入当前密码";
+    if (!newPwd) e.newPwd = "请输入新密码";
     else {
       const msg = checkPassword(newPwd);
-      if (msg) fe.new_password = msg;
-      else if (newPwd === oldPwd) fe.new_password = "新密码不能与旧密码相同";
+      if (msg) e.newPwd = msg;
+      else if (newPwd === oldPwd) e.newPwd = "新密码不能与当前密码相同";
     }
-    if (!confirmPwd) fe.confirm = "请再次输入新密码";
-    else if (confirmPwd !== newPwd) fe.confirm = "两次输入的新密码不一致";
-    setPwdErrors(fe);
-    if (Object.keys(fe).length > 0) return;
-    setPwdSaving(true);
-    try {
-      await authApi.changePassword({ old_password: oldPwd, new_password: newPwd });
-      setPwdOpen(false);
-      logout();
-      queryClient.clear();
-      toast.success("密码已修改，请重新登录");
-      navigate("/login", { replace: true });
-    } catch (e) {
-      if (e instanceof ApiError) {
-        if (e.code === "AUTH_INVALID_CREDENTIALS") {
-          setPwdErrors({ old_password: "旧密码不正确" });
-        } else if (e.code === "ACCOUNT_DISABLED") {
-          toast.error("账号已被禁用，请联系客服");
-          logout();
-          navigate("/login", { replace: true });
-        } else {
-          const details = fieldErrorsFromDetails(e.details);
-          if (Object.keys(details).length > 0) setPwdErrors(details);
-          else setPwdErrors({ form: e.message });
-        }
-      } else {
-        setPwdErrors({ form: "修改失败，请稍后重试" });
-      }
-    } finally {
-      setPwdSaving(false);
-    }
+    if (!newPwd2) e.newPwd2 = "请再次输入新密码";
+    else if (newPwd2 !== newPwd) e.newPwd2 = "两次输入的新密码不一致";
+    setPwdErrors(e);
+    if (Object.keys(e).length > 0) return;
+    pwdMutation.mutate({ old_password: oldPwd, new_password: newPwd });
   };
 
   const confirmLogout = () => {
@@ -129,206 +230,253 @@ export function AccountPage() {
     logout();
     queryClient.clear();
     toast.success("已退出登录");
-    navigate("/");
+    navigate("/login", { replace: true });
   };
 
-  const menuItems = [
-    { to: "/account/addresses", icon: MapPin, label: "收货地址管理", desc: "管理收货人与默认地址" },
-    { to: "/orders", icon: Package, label: "我的订单", desc: "查看订单状态与售后" },
-    { icon: KeyRound, label: "修改密码", desc: "修改后需重新登录", onClick: openPwdModal },
-    { to: "/about", icon: HelpCircle, label: "关于与售后", desc: "客服联系方式与免责声明" },
-    { to: "/announcements", icon: FileText, label: "店铺公告", desc: "最新上新与发货通知" },
-  ];
+  const initial = (user?.nickname || user?.email || "星").trim().slice(0, 1).toUpperCase() || "星";
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-4 sm:px-6 sm:py-6">
-      <h1 className="mb-4 text-xl font-bold">个人中心</h1>
-      <div className="grid gap-4 md:grid-cols-[1fr_280px]">
-        <div className="space-y-3">
-          {/* 用户信息卡 */}
-          <section className="card flex items-center gap-4 p-4 sm:p-5">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand to-accent text-2xl font-bold text-white">
-              {avatarChar}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-lg font-bold">{user.nickname}</span>
-                <button
-                  type="button"
-                  className="rounded-full p-1.5 text-ink-muted hover:bg-brand-soft hover:text-brand"
-                  aria-label="修改昵称"
-                  onClick={() => {
-                    setNickname(user.nickname);
-                    setNickError(null);
-                    setNickOpen(true);
-                  }}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <div className="truncate text-sm text-ink-muted">{user.email}</div>
-              <div className="mt-1 text-xs text-ink-muted">注册于 {formatDateTime(user.created_at)}</div>
-            </div>
-          </section>
-
-          {/* 菜单列表 */}
-          <section className="card divide-y divide-line overflow-hidden">
-            {menuItems.map((item) => {
-              const inner = (
-                <>
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand">
-                    <item.icon className="h-4.5 w-4.5" style={{ width: 18, height: 18 }} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{item.label}</span>
-                    <span className="block text-xs text-ink-muted">{item.desc}</span>
-                  </span>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" />
-                </>
-              );
-              return item.to ? (
-                <Link key={item.label} to={item.to} className="flex items-center gap-3 px-4 py-3.5 hover:bg-page">
-                  {inner}
-                </Link>
-              ) : (
-                <button key={item.label} type="button" className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-page" onClick={item.onClick}>
-                  {inner}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-page"
-              onClick={() => setLogoutOpen(true)}
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-danger">
-                <LogOut className="h-4.5 w-4.5" style={{ width: 18, height: 18 }} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-danger">退出登录</span>
-                <span className="block text-xs text-ink-muted">退出当前账号</span>
-              </span>
-            </button>
-          </section>
-        </div>
-
-        {/* 桌面端订单快捷入口 */}
-        <aside className="hidden md:block">
-          <section className="card sticky top-24 p-4">
-            <h2 className="mb-3 text-sm font-semibold">订单快捷入口</h2>
-            <div className="space-y-2">
-              {[
-                { to: "/orders?status=pending_payment", icon: Wallet, label: "待支付", desc: "及时完成支付" },
-                { to: "/orders?status=paid", icon: Package, label: "待发货", desc: "等待商家备货发货" },
-                { to: "/orders?status=shipped", icon: Truck, label: "已发货", desc: "查看物流并确认收货" },
-              ].map((q) => (
-                <Link key={q.to} to={q.to} className="flex items-center gap-2.5 rounded-xl bg-page px-3 py-2.5 hover:bg-brand-soft">
-                  <q.icon className="h-4 w-4 text-brand" />
-                  <span className="flex-1">
-                    <span className="block text-sm font-medium">{q.label}</span>
-                    <span className="block text-[11px] text-ink-muted">{q.desc}</span>
-                  </span>
-                  <ChevronRight className="h-4 w-4 text-ink-muted" />
-                </Link>
-              ))}
-            </div>
-          </section>
-        </aside>
+    <div className="container">
+      <div className="page-head">
+        <h1>我的</h1>
+        <p>管理订单、地址与收藏</p>
       </div>
 
-      {/* 修改昵称 */}
+      <div className="profile-card">
+        <div className="avatar">{initial}</div>
+        <div className="p-main">
+          <b>{user?.nickname || "未登录"}</b>
+          <span>{user?.email} · 普通用户</span>
+        </div>
+        <div className="p-stats">
+          <button type="button" onClick={() => navigate("/account/favorites")}>
+            <b>{favoriteCount}</b>
+            <span>我的收藏</span>
+          </button>
+          <button type="button" onClick={() => navigate("/account/addresses")}>
+            <b>{addressCount}</b>
+            <span>收货地址</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="account-grid">
+        <div>
+          <div className="panel">
+            <h3>我的订单</h3>
+            <div className="order-shortcuts">
+              {shortcuts.map((s) => (
+                <button
+                  key={s.k}
+                  type="button"
+                  className="osc"
+                  onClick={() => navigate(`/orders?status=${s.k}`)}
+                >
+                  {s.n > 0 && s.k !== "all" && s.k !== "completed" ? <span className="n">{s.n}</span> : null}
+                  <s.Icon size={22} />
+                  <b>{s.label}</b>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="panel" style={{ marginTop: 16 }}>
+            <h3>常用功能</h3>
+            <div className="menu-list">
+              <button type="button" className="menu-item" onClick={() => navigate("/orders")}>
+                <span className="m-ico">
+                  <Box size={18} />
+                </span>
+                <span>我的订单</span>
+                <span className="m-sub">
+                  全部订单 <ChevronRight size={14} />
+                </span>
+              </button>
+              <button type="button" className="menu-item" onClick={() => navigate("/account/addresses")}>
+                <span className="m-ico">
+                  <MapPin size={18} />
+                </span>
+                <span>收货地址</span>
+                <span className="m-sub">
+                  {addressCount} 个地址 <ChevronRight size={14} />
+                </span>
+              </button>
+              <button type="button" className="menu-item" onClick={() => navigate("/account/favorites")}>
+                <span className="m-ico">
+                  <Heart size={18} />
+                </span>
+                <span>我的收藏</span>
+                <span className="m-sub">
+                  {favoriteCount} 件 <ChevronRight size={14} />
+                </span>
+              </button>
+              <button type="button" className="menu-item" onClick={() => navigate("/presale?tab=notice")}>
+                <span className="m-ico">
+                  <Clock size={18} />
+                </span>
+                <span>预售说明</span>
+                <span className="m-sub">
+                  <ChevronRight size={14} />
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div className="panel">
+            <h3>账户设置</h3>
+            <div className="menu-list">
+              <button type="button" className="menu-item" onClick={openNickModal}>
+                <span className="m-ico">
+                  <Pencil size={18} />
+                </span>
+                <span>修改昵称</span>
+                <span className="m-sub">
+                  <ChevronRight size={14} />
+                </span>
+              </button>
+              <button type="button" className="menu-item" onClick={openPwdModal}>
+                <span className="m-ico">
+                  <Lock size={18} />
+                </span>
+                <span>修改密码</span>
+                <span className="m-sub">
+                  <ChevronRight size={14} />
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="account-tip">
+            <Info size={16} />
+            <span>演示环境：登录状态保存在当前浏览器本地，支付、物流与退款均为模拟流程。</span>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-outline btn-block"
+            style={{ marginTop: 14, color: "#B42328", borderColor: "#F3C9CB" }}
+            onClick={() => setLogoutOpen(true)}
+          >
+            <LogOut size={16} /> 退出登录
+          </button>
+        </div>
+      </div>
+
       <Modal
         open={nickOpen}
-        onClose={() => setNickOpen(false)}
+        onClose={closeNickModal}
         title="修改昵称"
-        size="sm"
         footer={
           <>
-            <button type="button" className="btn-ghost border border-line" onClick={() => setNickOpen(false)} disabled={nickSaving}>
+            <button type="button" className="btn btn-outline btn-sm" onClick={closeNickModal} disabled={nickMutation.isPending}>
               取消
             </button>
-            <button type="button" className="btn-primary" onClick={() => void saveNickname()} disabled={nickSaving}>
-              {nickSaving && <Spinner className="h-4 w-4" />}
-              保存
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => submitNick()} disabled={nickMutation.isPending}>
+              {nickMutation.isPending ? <Spinner className="h-4 w-4" /> : "保存"}
             </button>
           </>
         }
       >
-        <Field label="昵称" required error={nickError} hint="1–30 个字符">
-          <input
-            className="input"
-            maxLength={30}
-            value={nickname}
-            onChange={(e) => {
-              setNickname(e.target.value);
-              setNickError(null);
-            }}
-          />
-        </Field>
+        <form onSubmit={submitNick}>
+          <div className="form-row" style={{ marginBottom: 0 }}>
+            <label htmlFor="mnick">昵称（1–30 字）</label>
+            <input
+              className={`ipt${nickError ? " err" : ""}`}
+              id="mnick"
+              maxLength={30}
+              value={nickInput}
+              onChange={(e) => {
+                setNickInput(e.target.value);
+                if (nickError) setNickError(null);
+              }}
+            />
+            {nickError && <div className="err-msg" style={{ color: "var(--danger)" }}>{nickError}</div>}
+          </div>
+          <button type="submit" style={{ display: "none" }} aria-hidden="true" tabIndex={-1} />
+        </form>
       </Modal>
 
-      {/* 修改密码 */}
       <Modal
         open={pwdOpen}
-        onClose={() => setPwdOpen(false)}
+        onClose={closePwdModal}
         title="修改密码"
-        size="sm"
         footer={
           <>
-            <button type="button" className="btn-ghost border border-line" onClick={() => setPwdOpen(false)} disabled={pwdSaving}>
+            <button type="button" className="btn btn-outline btn-sm" onClick={closePwdModal} disabled={pwdMutation.isPending}>
               取消
             </button>
-            <button type="button" className="btn-primary" onClick={() => void savePassword()} disabled={pwdSaving}>
-              {pwdSaving && <Spinner className="h-4 w-4" />}
-              确认修改
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => submitPwd()} disabled={pwdMutation.isPending}>
+              {pwdMutation.isPending ? <Spinner className="h-4 w-4" /> : "确认修改"}
             </button>
           </>
         }
       >
-        <div className="space-y-3">
-          {pwdErrors.form && <div className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{pwdErrors.form}</div>}
-          <Field label="旧密码" required error={pwdErrors.old_password}>
+        <form onSubmit={submitPwd}>
+          <div className={`form-row${pwdErrors.oldPwd ? " has-err" : ""}`}>
+            <label htmlFor="oldPwd">当前密码</label>
             <input
-              className="input"
+              className={`ipt${pwdErrors.oldPwd ? " err" : ""}`}
+              id="oldPwd"
               type="password"
               autoComplete="current-password"
-              maxLength={64}
+              placeholder="请输入当前密码"
               value={oldPwd}
-              onChange={(e) => setOldPwd(e.target.value)}
+              onChange={(e) => {
+                setOldPwd(e.target.value);
+                if (pwdErrors.oldPwd) setPwdErrors((p) => ({ ...p, oldPwd: undefined }));
+              }}
             />
-          </Field>
-          <Field label="新密码" required error={pwdErrors.new_password} hint="8–32 位，需同时包含字母和数字">
+            <div className="err-msg">{pwdErrors.oldPwd}</div>
+          </div>
+          <div className={`form-row${pwdErrors.newPwd ? " has-err" : ""}`}>
+            <label htmlFor="newPwd">新密码</label>
             <input
-              className="input"
+              className={`ipt${pwdErrors.newPwd ? " err" : ""}`}
+              id="newPwd"
               type="password"
               autoComplete="new-password"
-              maxLength={32}
+              placeholder="8–32 位，同时包含字母和数字"
               value={newPwd}
-              onChange={(e) => setNewPwd(e.target.value)}
+              onChange={(e) => {
+                setNewPwd(e.target.value);
+                if (pwdErrors.newPwd) setPwdErrors((p) => ({ ...p, newPwd: undefined }));
+              }}
             />
-          </Field>
-          <Field label="确认新密码" required error={pwdErrors.confirm}>
+            <div className="err-msg">{pwdErrors.newPwd}</div>
+          </div>
+          <div className={`form-row${pwdErrors.newPwd2 ? " has-err" : ""}`} style={{ marginBottom: 8 }}>
+            <label htmlFor="newPwd2">确认新密码</label>
             <input
-              className="input"
+              className={`ipt${pwdErrors.newPwd2 ? " err" : ""}`}
+              id="newPwd2"
               type="password"
               autoComplete="new-password"
-              maxLength={32}
-              value={confirmPwd}
-              onChange={(e) => setConfirmPwd(e.target.value)}
+              placeholder="再次输入新密码"
+              value={newPwd2}
+              onChange={(e) => {
+                setNewPwd2(e.target.value);
+                if (pwdErrors.newPwd2) setPwdErrors((p) => ({ ...p, newPwd2: undefined }));
+              }}
             />
-          </Field>
-          <p className="text-xs text-ink-muted">修改成功后需要重新登录。</p>
-        </div>
+            <div className="err-msg">{pwdErrors.newPwd2}</div>
+          </div>
+          <p style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.7 }}>
+            修改成功后旧登录状态失效，需要使用新密码重新登录。
+          </p>
+          <button type="submit" style={{ display: "none" }} aria-hidden="true" tabIndex={-1} />
+        </form>
       </Modal>
 
       <ConfirmDialog
         open={logoutOpen}
         title="退出登录"
-        description="确定要退出当前账号吗？"
+        description="退出后将回到登录页，本地游客购物车不会保留。确定退出吗？"
         confirmText="退出登录"
         danger
-        onCancel={() => setLogoutOpen(false)}
         onConfirm={confirmLogout}
+        onCancel={() => setLogoutOpen(false)}
       />
     </div>
   );

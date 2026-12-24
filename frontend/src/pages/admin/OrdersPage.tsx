@@ -28,7 +28,7 @@ import { formatYuan } from "@/lib/money";
 import { formatDateTime, localDateEndIso, localDateStartIso } from "@/lib/time";
 import { TRACKING_NO_RE } from "@/lib/validation";
 import { toast } from "@/stores/toast";
-import type { AdminOrderAction, AdminOrderListItem } from "@/types";
+import type { AdminOrderAction, AdminOrderListItem } from "@/types/admin";
 
 type TabKey = "all" | "paid" | "refund" | "shipped";
 

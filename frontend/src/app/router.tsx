@@ -17,8 +17,8 @@ import { LoginPage } from "@/pages/storefront/LoginPage";
 import { RegisterPage } from "@/pages/storefront/RegisterPage";
 import { AccountPage } from "@/pages/storefront/AccountPage";
 import { AddressesPage } from "@/pages/storefront/AddressesPage";
-import { AnnouncementsPage, AnnouncementDetailPage } from "@/pages/storefront/AnnouncementsPage";
-import { AboutPage } from "@/pages/storefront/AboutPage";
+import { FavoritesPage } from "@/pages/storefront/FavoritesPage";
+import { PresalePage } from "@/pages/storefront/PresalePage";
 import { NotFoundPage } from "@/pages/storefront/NotFoundPage";
 
 // 后台
@@ -42,12 +42,16 @@ import { AuditLogsPage } from "@/pages/admin/AuditLogsPage";
 
 export const router = createBrowserRouter([
   // ------------------------------ 前台 ------------------------------
+  // 登录 / 注册为独立全屏页（无顶栏、页脚与 TabBar）
+  { path: "/login", element: <LoginPage /> },
+  { path: "/register", element: <RegisterPage /> },
   {
     element: <StorefrontLayout />,
     children: [
       { index: true, element: <HomePage /> },
       { path: "products", element: <ProductListPage /> },
       { path: "products/:id", element: <ProductDetailPage /> },
+      { path: "presale", element: <PresalePage /> },
       { path: "cart", element: <CartPage /> },
       {
         path: "checkout",
@@ -89,8 +93,6 @@ export const router = createBrowserRouter([
           </RequireUser>
         ),
       },
-      { path: "login", element: <LoginPage /> },
-      { path: "register", element: <RegisterPage /> },
       {
         path: "account",
         element: (
@@ -107,9 +109,14 @@ export const router = createBrowserRouter([
           </RequireUser>
         ),
       },
-      { path: "announcements", element: <AnnouncementsPage /> },
-      { path: "announcements/:id", element: <AnnouncementDetailPage /> },
-      { path: "about", element: <AboutPage /> },
+      {
+        path: "account/favorites",
+        element: (
+          <RequireUser>
+            <FavoritesPage />
+          </RequireUser>
+        ),
+      },
       { path: "*", element: <NotFoundPage /> },
     ],
   },

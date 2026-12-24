@@ -1,5 +1,5 @@
 import { api } from "@/api/http";
-import type { CategoryAdmin, CharacterAdmin, IpAdmin, TagAdmin } from "@/types";
+import type { CategoryAdmin, CharacterAdmin, IpAdmin, TagAdmin } from "@/types/admin";
 
 export const adminCatalogApi = {
   categories: () => api.get<CategoryAdmin[]>("/admin/categories", { auth: "admin" }),

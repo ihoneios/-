@@ -7,7 +7,7 @@ import { adminCatalogApi } from "@/api/adminCatalog";
 import { ConfirmDialog, EmptyState, ErrorBlock, Field, ImageWithFallback, Modal, Skeleton, Spinner, Switch, Textarea } from "@/components/ui";
 import { PageHeader, SingleImageUploader, TableEmpty, TableWrap, Td, Th, ToggleButton } from "@/components/admin/AdminUI";
 import { toast } from "@/stores/toast";
-import type { CharacterAdmin, IpAdmin } from "@/types";
+import type { CharacterAdmin, IpAdmin } from "@/types/admin";
 
 export function IpsPage() {
   const queryClient = useQueryClient();

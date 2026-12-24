@@ -1,11 +1,25 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Megaphone } from "lucide-react";
-import clsx from "clsx";
-import type { AnnouncementBrief, BannerOut } from "@/types";
-import { assetUrl } from "@/lib/asset";
-import { ImageWithFallback } from "@/components/ui";
+import { ArrowRight, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
+import type { BannerLinkType, BannerOut, BannerTheme } from "@/types";
 
+const CTA_LABEL: Record<BannerLinkType, string> = {
+  page: "去看看",
+  product: "查看商品",
+  category: "去逛逛",
+  presale: "进入预售专区",
+};
+
+const THEME_STYLE: Record<BannerTheme, string> = {
+  A: "linear-gradient(120deg,#231E55 0%,#3B2FA8 45%,#6C5CE7 78%,#FF5C93 130%)",
+  B: "linear-gradient(120deg,#9D2C5B 0%,#E0554A 55%,#F5A623 115%)",
+  C: "linear-gradient(120deg,#0B4F6C 0%,#1D4ED8 55%,#7C3AED 115%)",
+};
+
+/**
+ * 首页轮播（v3.0 BannerOut：无 image_url，由 theme A/B/C 决定渐变主视觉）。
+ * 自动播放 5.5s，悬停 / 聚焦 / 页面隐藏时暂停。
+ */
 export function BannerCarousel({ banners }: { banners: BannerOut[] }) {
   const navigate = useNavigate();
   const [index, setIndex] = useState(0);
@@ -14,111 +28,91 @@ export function BannerCarousel({ banners }: { banners: BannerOut[] }) {
 
   useEffect(() => {
     if (index >= total) setIndex(0);
-  }, [total, index]);
+  }, [index, total]);
 
   useEffect(() => {
     if (total <= 1 || paused) return;
     const timer = window.setInterval(() => {
-      setIndex((i) => (i + 1) % total);
-    }, 5000);
+      if (!document.hidden) setIndex((i) => (i + 1) % total);
+    }, 5500);
     return () => window.clearInterval(timer);
   }, [total, paused]);
 
   if (total === 0) return null;
-  const current = banners[Math.min(index, total - 1)];
 
   const go = (banner: BannerOut) => {
-    if (!banner.link_url) return;
     if (/^https?:\/\//.test(banner.link_url)) {
       window.open(banner.link_url, "_blank", "noopener,noreferrer");
-    } else {
+    } else if (banner.link_url) {
       navigate(banner.link_url);
     }
   };
 
   return (
-    <div
-      className="relative overflow-hidden rounded-card bg-brand-soft shadow-soft"
+    <section
+      className="hero"
+      aria-label="首页轮播"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      onTouchStart={() => setPaused(true)}
-      onTouchEnd={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
     >
-      <div
-        className="flex aspect-[21/9] w-full cursor-pointer sm:aspect-[3/1]"
-        onClick={() => go(current)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") go(current);
-        }}
-      >
-        <ImageWithFallback
-          src={assetUrl(current.image_url)}
-          alt={current.title}
-          className="h-full w-full"
-        />
-      </div>
+      {banners.map((banner, i) => (
+        <div
+          key={banner.id}
+          className={`hero-slide${i === index ? " active" : ""}`}
+          style={{ background: THEME_STYLE[banner.theme] ?? THEME_STYLE.A }}
+          aria-hidden={i !== index}
+        >
+          <div className="hero-deco" aria-hidden="true" />
+          <div className="hero-copy">
+            {banner.eyebrow && (
+              <span className="eyebrow">
+                <Sparkles size={13} /> {banner.eyebrow}
+              </span>
+            )}
+            <h1>{banner.title}</h1>
+            {banner.sub_copy && <p>{banner.sub_copy}</p>}
+            {banner.link_url && (
+              <button className="btn" type="button" onClick={() => go(banner)} tabIndex={i === index ? 0 : -1}>
+                {CTA_LABEL[banner.link_type] ?? "去看看"} <ArrowRight size={16} />
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
       {total > 1 && (
         <>
           <button
             type="button"
+            className="hero-arrow prev"
             aria-label="上一张"
-            className="absolute left-2 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/25 text-white hover:bg-black/40 sm:flex"
             onClick={() => setIndex((i) => (i - 1 + total) % total)}
           >
-            <ChevronLeft className="h-5 w-5" />
+            <ChevronLeft size={18} />
           </button>
           <button
             type="button"
+            className="hero-arrow next"
             aria-label="下一张"
-            className="absolute right-2 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/25 text-white hover:bg-black/40 sm:flex"
             onClick={() => setIndex((i) => (i + 1) % total)}
           >
-            <ChevronRight className="h-5 w-5" />
+            <ChevronRight size={18} />
           </button>
-          <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5">
+          <div className="hero-dots">
             {banners.map((b, i) => (
               <button
                 key={b.id}
                 type="button"
+                className={i === index ? "active" : ""}
                 aria-label={`第 ${i + 1} 张`}
+                aria-current={i === index}
                 onClick={() => setIndex(i)}
-                className={clsx(
-                  "h-1.5 rounded-full transition-all",
-                  i === index ? "w-5 bg-white" : "w-1.5 bg-white/60 hover:bg-white/90",
-                )}
               />
             ))}
           </div>
         </>
       )}
-    </div>
-  );
-}
-
-export function AnnouncementTicker({ announcements }: { announcements: AnnouncementBrief[] }) {
-  const navigate = useNavigate();
-  const pinned = announcements.filter((a) => a.is_pinned);
-  const list = pinned.length > 0 ? pinned : announcements.slice(0, 1);
-  if (list.length === 0) return null;
-  return (
-    <div className="flex items-center gap-2 rounded-full bg-white px-3.5 py-2 text-sm shadow-soft">
-      <Megaphone className="h-4 w-4 shrink-0 text-brand" />
-      <div className="flex-1 overflow-hidden">
-        <div className={clsx("flex gap-8 whitespace-nowrap", list.length > 1 && "animate-marquee")}>
-          {list.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              className="truncate text-left text-ink hover:text-brand"
-              onClick={() => navigate(`/announcements/${a.id}`)}
-            >
-              {a.title}
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
+    </section>
   );
 }

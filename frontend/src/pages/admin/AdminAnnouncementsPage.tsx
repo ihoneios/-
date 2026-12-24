@@ -8,7 +8,7 @@ import { MarkdownEditor, PageHeader, TableEmpty, TableWrap, Td, Th } from "@/com
 import { ADMIN_PAGE_SIZE } from "@/lib/constants";
 import { formatDateTime, isoToLocalInput, localInputToIso } from "@/lib/time";
 import { toast } from "@/stores/toast";
-import type { AnnouncementAdmin } from "@/types";
+import type { AnnouncementAdmin } from "@/types/admin";
 
 export function AdminAnnouncementsPage() {
   const queryClient = useQueryClient();

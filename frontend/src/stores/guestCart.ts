@@ -1,15 +1,18 @@
 import { create } from "zustand";
 
+/** 游客本地购物车条目（结构与服务端 CartItemView 对齐，便于登录后合并） */
 export interface GuestCartItem {
   sku_id: number;
   product_id: number;
   title: string;
+  cover_url: string;
   specs_text: string;
   price: number;
-  image_url: string | null;
   stock: number;
   unlimited_stock: boolean;
   sale_mode: "in_stock" | "presale";
+  presale_end_at: string | null;
+  estimated_ship_at: string | null;
   quantity: number;
   added_at: string;
 }
@@ -36,7 +39,7 @@ function persist(items: GuestCartItem[]): void {
     if (items.length === 0) localStorage.removeItem(STORAGE_KEY);
     else localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
   } catch {
-    // 忽略
+    // 忽略存储异常
   }
 }
 
@@ -47,7 +50,10 @@ export function guestMaxQuantity(item: Pick<GuestCartItem, "stock" | "unlimited_
 
 interface GuestCartState {
   items: GuestCartItem[];
-  addItem: (item: Omit<GuestCartItem, "quantity" | "added_at">, quantity: number) => { ok: boolean; message?: string };
+  addItem: (
+    item: Omit<GuestCartItem, "quantity" | "added_at">,
+    quantity: number,
+  ) => { ok: boolean; message?: string };
   updateQuantity: (skuId: number, quantity: number) => { ok: boolean; message?: string };
   removeItem: (skuId: number) => void;
   clear: () => void;
@@ -61,7 +67,7 @@ export const useGuestCartStore = create<GuestCartState>((set, get) => ({
     const nextQty = (existing?.quantity ?? 0) + quantity;
     if (nextQty > 99) return { ok: false, message: "单件商品最多购买 99 件" };
     const max = guestMaxQuantity(item);
-    if (max <= 0) return { ok: false, message: "商品已售罄" };
+    if (max <= 0) return { ok: false, message: "该规格已售罄" };
     if (nextQty > max) return { ok: false, message: `库存不足，最多可购买 ${max} 件` };
     let next: GuestCartItem[];
     if (existing) {

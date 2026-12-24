@@ -24,7 +24,7 @@ export function PageLoading({ label = "加载中…" }: { label?: string }) {
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={clsx("animate-pulse rounded-xl bg-[#f5e9ee]", className)} />;
+  return <div className={clsx("animate-pulse rounded-xl bg-[#EEECF7]", className)} />;
 }
 
 export function PriceText({
@@ -48,7 +48,7 @@ export function PriceText({
     <span
       className={clsx(
         "font-bold tabular-nums",
-        strike ? "text-ink-muted line-through font-normal text-xs" : "text-brand",
+        strike ? "text-ink-muted line-through font-normal text-xs" : "text-[#E02D5B]",
         sizeCls,
         className,
       )}
@@ -179,17 +179,59 @@ export function Modal({
   variant?: "center" | "sheet";
   hideClose?: boolean;
 }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const lastActiveRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
+    lastActiveRef.current = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      // 焦点陷阱：Tab 在弹窗内循环
+      const root = dialogRef.current;
+      if (!root) return;
+      const nodes = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (nodes.length === 0) {
+        e.preventDefault();
+        root.focus();
+        return;
+      }
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === root)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const timer = window.setTimeout(() => {
+      const root = dialogRef.current;
+      if (!root) return;
+      const target = root.querySelector<HTMLElement>(
+        'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])',
+      );
+      (target ?? root).focus();
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      document.body.style.overflow = prevOverflow;
+      lastActiveRef.current?.focus?.();
     };
   }, [open, onClose]);
 
@@ -208,8 +250,10 @@ export function Modal({
       role="presentation"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={clsx(
-          "flex max-h-[90vh] w-full flex-col bg-white shadow-xl",
+          "flex max-h-[90vh] w-full flex-col bg-white shadow-xl outline-none",
           variant === "sheet"
             ? "rounded-t-2xl sm:rounded-2xl sm:max-w-lg"
             : "rounded-2xl",
@@ -455,17 +499,12 @@ export function ToastHost() {
   const toasts = useToastStore((s) => s.toasts);
   const dismiss = useToastStore((s) => s.dismiss);
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-4 z-[100] flex flex-col items-center gap-2 px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[86px] z-[100] flex flex-col items-center gap-2 px-4 md:bottom-8">
       {toasts.map((t) => (
         <div
           key={t.id}
-          className={clsx(
-            "pointer-events-auto flex max-w-[92vw] items-center gap-2 rounded-full px-4 py-2.5 text-sm shadow-lg sm:max-w-md",
-            t.kind === "success" && "bg-[#ecfdf3] text-green-800",
-            t.kind === "error" && "bg-[#fef2f2] text-red-700",
-            t.kind === "info" && "bg-ink text-white",
-          )}
-          role="status"
+          className="pointer-events-auto flex max-w-[88vw] items-center gap-2 rounded-full bg-[#1D1B2E] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[0_10px_28px_rgba(0,0,0,.22)] sm:max-w-md"
+          role={t.kind === "error" ? "alert" : "status"}
         >
           {t.kind === "success" && <CheckCircle2 className="h-4 w-4 shrink-0" />}
           {t.kind === "error" && <AlertCircle className="h-4 w-4 shrink-0" />}

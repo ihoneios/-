@@ -2,6 +2,7 @@
 
 > 数据库口径：**v3.0**（《动漫周边商城数据库设计文档》+ `docs/sql/schema_sqlite.sql`）。
 > 阶段一～阶段四（数据库骨架、鉴权、商品/分类/上传/内容/收藏、交易主链路与后台看板）已完成，全部业务接口冻结（69 个 OpenAPI path），路由表见 `app/api/router.py`。
+> 阶段五（前台页面 S01–S14）已完成（前端 `typecheck` / `build` 通过），后端代码与测试未变（`pytest` 75 passed）；后台页面 Ant Design v5 迁移为阶段六。
 
 ## 1. 环境准备（在 `backend/` 目录）
 

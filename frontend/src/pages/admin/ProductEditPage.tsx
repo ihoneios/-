@@ -38,7 +38,7 @@ import type {
   ProductUpsertPayload,
   SaleMode,
   SkuAdmin,
-} from "@/types";
+} from "@/types/admin";
 
 // ---------------------------------------------------------------------------
 // 草稿模型

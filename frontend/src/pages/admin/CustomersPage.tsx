@@ -12,7 +12,7 @@ import { ADMIN_PAGE_SIZE } from "@/lib/constants";
 import { formatDateTime } from "@/lib/time";
 import { formatYuan } from "@/lib/money";
 import { toast } from "@/stores/toast";
-import type { Customer } from "@/types";
+import type { Customer } from "@/types/admin";
 
 export function CustomersPage() {
   const queryClient = useQueryClient();

@@ -28,7 +28,7 @@ import { formatYuan } from "@/lib/money";
 import { formatDate, formatDateTime, formatDateTimeSec } from "@/lib/time";
 import { TRACKING_NO_RE } from "@/lib/validation";
 import { toast } from "@/stores/toast";
-import type { AdminOrderDetail, OrderStatus } from "@/types";
+import type { AdminOrderDetail, OrderStatus } from "@/types/admin";
 
 const PAYMENT_METHOD_LABEL: Record<string, string> = {
   mock: "模拟支付",

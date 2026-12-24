@@ -1,40 +1,92 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
-  ChevronLeft,
-  ChevronRight,
-  Home,
+  AlertCircle,
+  Check,
+  Clock,
+  Heart,
+  Info,
+  Mail,
+  RotateCcw,
+  ShieldCheck,
   ShoppingCart,
-  X,
+  Tag,
+  Truck,
+  Wallet,
 } from "lucide-react";
 import clsx from "clsx";
 import { ApiError } from "@/api/http";
-import { catalogApi } from "@/api/catalog";
 import { cartApi } from "@/api/cart";
-import { EmptyState, ErrorBlock, ImageWithFallback, MarkdownView, PriceText, Skeleton, Spinner } from "@/components/ui";
-import { ProductTypeTag, SaleModeBadge } from "@/components/storefront/Badges";
+import { catalogApi } from "@/api/catalog";
+import { QuantityStepper } from "@/components/storefront/QuantityStepper";
 import { ProductCard } from "@/components/storefront/ProductCard";
-import { useCartCount } from "@/hooks/useCartCount";
+import { ErrorBlock, ImageWithFallback, MarkdownView, Skeleton } from "@/components/ui";
+import { useFavoriteIds, useFavoriteToggle } from "@/hooks/useFavorite";
+import { useNow } from "@/hooks/useNow";
+import { formatYuan, formatYuanNumber } from "@/lib/money";
+import { countdownText, formatDate, formatDateTime, formatMonth } from "@/lib/time";
 import { useAuthStore } from "@/stores/auth";
 import { useGuestCartStore } from "@/stores/guestCart";
 import { toast } from "@/stores/toast";
-import { formatMonth } from "@/components/storefront/format";
-import { formatYuan } from "@/lib/money";
-import type { SkuPublic } from "@/types";
+import type { ProductDetail, SkuPublic } from "@/types";
+
+const LOW_STOCK_LIMIT = 5;
+
+/** 默认选中：每个规格维度挑选第一个存在可售 SKU 的取值 */
+function buildDefaultSpec(product: ProductDetail): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const spec of product.specs) {
+    const available = spec.values.find((v) =>
+      product.skus.some((s) => s.available && s.spec_values?.[spec.name] === v),
+    );
+    values[spec.name] = available ?? spec.values[0] ?? "";
+  }
+  return values;
+}
 
 function DetailSkeleton() {
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-5 sm:px-6">
-      <div className="grid gap-6 md:grid-cols-2">
-        <Skeleton className="aspect-square w-full" />
-        <div className="space-y-3">
-          <Skeleton className="h-5 w-32" />
-          <Skeleton className="h-7 w-4/5" />
-          <Skeleton className="h-4 w-3/5" />
-          <Skeleton className="h-12 w-40" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-32 w-full" />
+    <div className="container" style={{ paddingTop: 18 }}>
+      <Skeleton className="mb-4 h-4 w-64" />
+      <div className="detail-top">
+        <div>
+          <Skeleton className="aspect-square w-full rounded-[20px]" />
+          <div className="gallery-thumbs" style={{ marginTop: 12 }}>
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="aspect-square w-[72px] rounded-[12px]" />
+            ))}
+          </div>
+        </div>
+        <div>
+          <Skeleton className="mb-3 h-7 w-3/4" />
+          <Skeleton className="mb-4 h-4 w-1/2" />
+          <Skeleton className="mb-4 h-20 w-full rounded-[16px]" />
+          <Skeleton className="mb-4 h-14 w-full rounded-[16px]" />
+          <Skeleton className="h-11 w-full rounded-[12px]" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DetailNotFound() {
+  const navigate = useNavigate();
+  return (
+    <div className="container">
+      <div className="empty" style={{ marginTop: 40 }}>
+        <div className="e-ico">
+          <AlertCircle size={34} />
+        </div>
+        <b>商品不存在或已下架</b>
+        <p>可能是链接有误，或该商品已停售</p>
+        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate("/")}>
+            回首页
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate("/products")}>
+            去逛逛
+          </button>
         </div>
       </div>
     </div>
@@ -42,544 +94,450 @@ function DetailSkeleton() {
 }
 
 export function ProductDetailPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = useParams();
+  const productId = Number(id);
+  const validId = Number.isInteger(productId) && productId > 0;
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
-  const guestAdd = useGuestCartStore((s) => s.addItem);
-  const cartCount = useCartCount();
+  const favIds = useFavoriteIds();
+  const { toggle: toggleFavorite, isPending: favPending } = useFavoriteToggle();
+  const guestAddItem = useGuestCartStore((s) => s.addItem);
+  const now = useNow(1000);
 
-  const { data: product, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["product", id],
-    queryFn: () => catalogApi.product(id as string),
-    enabled: !!id,
-    retry: false,
+  const [specOverride, setSpecOverride] = useState<Record<string, string>>({});
+  const [imageIdx, setImageIdx] = useState(0);
+  const [qty, setQty] = useState(1);
+
+  const {
+    data: product,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["product", productId],
+    queryFn: () => catalogApi.product(productId),
+    enabled: validId,
   });
 
-  const [selection, setSelection] = useState<Record<string, string>>({});
-  const [imageIndex, setImageIndex] = useState(0);
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [descExpanded, setDescExpanded] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const specsRef = useRef<HTMLDivElement>(null);
+  const { data: settings } = useQuery({
+    queryKey: ["public-settings"],
+    queryFn: catalogApi.publicSettings,
+    staleTime: 5 * 60_000,
+  });
 
   useEffect(() => {
-    setSelection({});
-    setImageIndex(0);
-    setDescExpanded(false);
-  }, [id]);
+    setSpecOverride({});
+    setImageIdx(0);
+    setQty(1);
+  }, [product?.id]);
 
-  const specs = useMemo(
-    () => (product ? [...product.specs].sort((a, b) => a.sort_order - b.sort_order) : []),
+  const defaults = useMemo(() => (product ? buildDefaultSpec(product) : {}), [product]);
+
+  const selectedSpecs = useMemo(() => {
+    const out: Record<string, string> = {};
+    if (!product) return out;
+    for (const spec of product.specs) {
+      const override = specOverride[spec.name];
+      out[spec.name] =
+        override && spec.values.includes(override) ? override : (defaults[spec.name] ?? "");
+    }
+    return out;
+  }, [product, specOverride, defaults]);
+
+  const activeSkus = useMemo(
+    () => (product ? product.skus.filter((s) => s.is_active !== false) : []),
     [product],
   );
 
-  const selectedSku: SkuPublic | null = useMemo(() => {
-    if (!product) return null;
-    if (specs.length === 0) return product.skus[0] ?? null;
-    const allSelected = specs.every((sp) => selection[sp.name]);
-    if (!allSelected) return null;
-    return (
-      product.skus.find((sku) => specs.every((sp) => sku.spec_values[sp.name] === selection[sp.name])) ?? null
+  const sku: SkuPublic | undefined = useMemo(() => {
+    if (!product) return undefined;
+    if (product.specs.length === 0) return activeSkus.find((s) => s.available) ?? activeSkus[0];
+    const matched = activeSkus.find((s) =>
+      product.specs.every((sp) => s.spec_values?.[sp.name] === selectedSpecs[sp.name]),
     );
-  }, [product, specs, selection]);
-
-  const valueDisabled = (specIndex: number, value: string): boolean => {
-    if (!product) return true;
-    const spec = specs[specIndex];
-    const prefix: Record<string, string> = {};
-    for (let i = 0; i < specIndex; i++) {
-      const name = specs[i].name;
-      if (selection[name]) prefix[name] = selection[name];
-    }
-    return !product.skus.some(
-      (sku) =>
-        sku.available &&
-        sku.spec_values[spec.name] === value &&
-        Object.entries(prefix).every(([k, v]) => sku.spec_values[k] === v),
-    );
-  };
-
-  const selectValue = (specIndex: number, value: string) => {
-    if (valueDisabled(specIndex, value)) return;
-    const next: Record<string, string> = {};
-    for (let i = 0; i < specIndex; i++) {
-      const name = specs[i].name;
-      if (selection[name]) next[name] = selection[name];
-    }
-    next[specs[specIndex].name] = value;
-    setSelection(next);
-  };
-
-  const stockText = (sku: SkuPublic): string => {
-    if (sku.unlimited_stock) return "不限量";
-    if (sku.stock > 5) return "有货";
-    if (sku.stock >= 1) return `仅剩 ${sku.stock} 件`;
-    return "售罄";
-  };
-
-  const ensureSku = (): SkuPublic | null => {
-    if (!product) return null;
-    if (specs.length > 0 && !selectedSku) {
-      toast.info("请选择规格");
-      specsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      return null;
-    }
-    if (!selectedSku) {
-      toast.error("商品规格暂不可售");
-      return null;
-    }
-    if (!selectedSku.available) {
-      toast.error("该规格已售罄");
-      return null;
-    }
-    return selectedSku;
-  };
-
-  const handleAddCart = async () => {
-    if (!product) return;
-    const sku = ensureSku();
-    if (!sku) return;
-    if (user) {
-      setAdding(true);
-      try {
-        await cartApi.add(sku.id, 1);
-        await queryClient.invalidateQueries({ queryKey: ["cart"] });
-        toast.success("已加入购物车", { actionLabel: "去购物车", onAction: () => navigate("/cart") });
-      } catch (e) {
-        toast.error(e instanceof ApiError ? e.message : "加入购物车失败");
-      } finally {
-        setAdding(false);
+    if (matched) return matched;
+    for (const s of activeSkus) {
+      if (product.specs.every((sp) => {
+        const val = selectedSpecs[sp.name];
+        return !val || s.spec_values?.[sp.name] === val;
+      })) {
+        return s;
       }
-    } else {
-      const res = guestAdd(
-        {
-          sku_id: sku.id,
-          product_id: product.id,
-          title: product.title,
-          specs_text: sku.specs_text,
-          price: sku.price,
-          image_url: sku.image_url || product.cover_url,
-          stock: sku.stock,
-          unlimited_stock: sku.unlimited_stock,
-          sale_mode: product.sale_mode,
-        },
-        1,
-      );
-      if (!res.ok) {
-        toast.error(res.message || "加入购物车失败");
-        return;
-      }
-      toast.success("已加入购物车", { actionLabel: "去购物车", onAction: () => navigate("/cart") });
     }
-  };
+    return undefined;
+  }, [product, activeSkus, selectedSpecs]);
 
-  const handleBuyNow = () => {
-    const sku = ensureSku();
-    if (!sku) return;
-    navigate(`/checkout?mode=buy&sku_id=${sku.id}&quantity=1`);
-  };
+  const maxQty = sku ? (sku.unlimited_stock ? 99 : Math.min(99, Math.max(1, sku.stock))) : 1;
+  useEffect(() => {
+    setQty(1);
+  }, [sku?.id]);
+
+  const addCartMutation = useMutation({
+    mutationFn: (vars: { skuId: number; quantity: number }) => cartApi.add(vars.skuId, vars.quantity),
+    onSuccess: () => {
+      toast.success("已加入购物车");
+      void queryClient.invalidateQueries({ queryKey: ["cart"] });
+    },
+    onError: (e) => {
+      const err = e instanceof ApiError ? e : null;
+      toast.error(err?.message || "加入购物车失败，请稍后重试");
+      if (err && ["PRODUCT_NOT_ON_SALE", "PRESALE_ENDED", "SKU_OUT_OF_STOCK", "SKU_NOT_FOUND"].includes(err.code)) {
+        void refetch();
+      }
+    },
+  });
+
+  if (!validId) return <DetailNotFound />;
 
   if (isLoading) return <DetailSkeleton />;
-  if (isError || !product) {
+
+  if (isError) {
     const err = error instanceof ApiError ? error : null;
-    if (err?.status === 404) {
-      return (
-        <EmptyState
-          title="商品不存在或已下架"
-          description="这件商品可能已经售罄下架，去看看其他周边吧"
-          action={
-            <Link to="/products" className="btn-primary">
-              去逛逛
-            </Link>
-          }
-        />
-      );
-    }
-    return <ErrorBlock message="商品加载失败，请稍后重试" onRetry={() => void refetch()} />;
+    if (err && (err.status === 404 || err.code === "PRODUCT_NOT_FOUND")) return <DetailNotFound />;
+    return (
+      <div className="container" style={{ padding: "28px 0" }}>
+        <ErrorBlock message={err?.message || "商品详情加载失败，请稍后重试"} onRetry={() => void refetch()} />
+      </div>
+    );
   }
 
-  const images = product.images.length > 0 ? product.images : [product.cover_url];
-  const displayPrice = selectedSku ? selectedSku.price : product.price_min;
-  const displayOriginal = selectedSku ? selectedSku.original_price : product.original_price;
-  const descLong = (product.description?.length ?? 0) > 600;
-  const noticeLines = (product.purchase_notice ?? "").trim();
+  if (!product) return <DetailNotFound />;
 
-  const ActionButtons = ({ desktop = false }: { desktop?: boolean }) => (
-    <div className={clsx("flex items-center gap-2", desktop && "w-full")}>
-      {!desktop && (
-        <div className="flex items-center gap-1">
-          <Link to="/" className="flex h-11 w-11 flex-col items-center justify-center rounded-full text-ink-muted hover:bg-page" aria-label="首页">
-            <Home className="h-5 w-5" />
-          </Link>
-          <Link to="/cart" className="relative flex h-11 w-11 flex-col items-center justify-center rounded-full text-ink-muted hover:bg-page" aria-label="购物车">
-            <ShoppingCart className="h-5 w-5" />
-            {cartCount > 0 && (
-              <span className="absolute -right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
-                {cartCount > 99 ? "99+" : cartCount}
-              </span>
-            )}
-          </Link>
-        </div>
-      )}
-      <button
-        type="button"
-        className="btn-outline flex-1"
-        onClick={() => void handleAddCart()}
-        disabled={adding || product.sold_out}
-      >
-        {adding && <Spinner className="h-4 w-4" />}
-        加入购物车
-      </button>
-      <button
-        type="button"
-        className="btn-primary flex-1"
-        onClick={handleBuyNow}
-        disabled={product.sold_out}
-      >
-        立即购买
-      </button>
-    </div>
-  );
+  const images = product.images.length > 0 ? product.images : [product.cover_url];
+  const activeImage = images[Math.min(imageIdx, images.length - 1)];
+  const ended =
+    product.sale_mode === "presale" &&
+    (product.presale_ended ||
+      (product.presale_end_at ? new Date(product.presale_end_at).getTime() <= now : false));
+  const soldOut = sku ? (!sku.unlimited_stock && sku.stock <= 0) : product.sold_out;
+  const price = sku?.price ?? product.price_min;
+  const originalPrice = sku?.original_price ?? product.original_price;
+  const canBuy = !!sku && sku.available && !ended && !soldOut;
+  const favorited = Boolean(product.is_favorited || favIds.has(product.id));
+  const currentQty = Math.min(Math.max(1, qty), maxQty);
+
+  let stockText = "不限库存";
+  let stockCls = "";
+  if (!sku) {
+    stockText = "该规格暂不可售";
+    stockCls = "out";
+  } else if (soldOut) {
+    stockText = "已售罄";
+    stockCls = "out";
+  } else if (sku && !sku.unlimited_stock) {
+    stockText = sku.stock <= LOW_STOCK_LIMIT ? `仅剩 ${sku.stock} 件` : `库存 ${sku.stock} 件`;
+    stockCls = sku.stock <= LOW_STOCK_LIMIT ? "low" : "";
+  }
+
+  const isOptionAvailable = (specName: string, value: string) =>
+    activeSkus.some(
+      (s) =>
+        s.available &&
+        s.spec_values?.[specName] === value &&
+        product.specs.every(
+          (sp) => sp.name === specName || s.spec_values?.[sp.name] === selectedSpecs[sp.name],
+        ),
+    );
+
+  const doAddCart = () => {
+    if (!sku || !canBuy) {
+      toast.error(ended ? "该预售已截单，无法加入购物车" : "该规格暂时无法购买");
+      return;
+    }
+    if (user) {
+      if (addCartMutation.isPending) return;
+      addCartMutation.mutate({ skuId: sku.id, quantity: currentQty });
+      return;
+    }
+    const res = guestAddItem(
+      {
+        sku_id: sku.id,
+        product_id: product.id,
+        title: product.title,
+        cover_url: sku.image_url || product.cover_url,
+        specs_text: sku.specs_text,
+        price: sku.price,
+        stock: sku.stock,
+        unlimited_stock: sku.unlimited_stock,
+        sale_mode: product.sale_mode,
+        presale_end_at: product.presale_end_at,
+        estimated_ship_at: product.estimated_ship_at,
+      },
+      currentQty,
+    );
+    if (res.ok) toast.success("已加入购物车");
+    else toast.error(res.message || "加入购物车失败");
+  };
+
+  const doBuyNow = () => {
+    if (!sku || !canBuy) {
+      toast.error(ended ? "该预售已截单，无法购买" : "该规格暂时无法购买");
+      return;
+    }
+    if (!user) {
+      toast.info("请先登录后再购买");
+      const back = `${location.pathname}${location.search}`;
+      navigate(`/login?redirect=${encodeURIComponent(back)}`);
+      return;
+    }
+    navigate(`/checkout?mode=buy&sku_id=${sku.id}&qty=${currentQty}`);
+  };
+
+  const defaultNotices =
+    product.sale_mode === "presale"
+      ? [
+          "全款预售，截单前可随时下单；截单后不再接受新订单。",
+          "截单时间与预计发货时间以本页展示为准，可能因制作进度顺延。",
+          "截单前已下单但未支付的订单，在支付时限内仍可完成支付。",
+          "截单后申请退款按「未发货订单」处理；已发货订单请联系站点静态客服线下沟通。",
+        ]
+      : [
+          "现货商品下单后 48 小时内安排发货，模拟发货会填写快递公司与运单号。",
+          `满 ¥${formatYuanNumber(settings?.free_shipping_threshold ?? 9900)} 包邮，未满收取 ¥${formatYuanNumber(settings?.shipping_fee ?? 800)} 运费；运费以结算页试算为准。`,
+          "支付后未发货前可申请退款，由运营审核；发货后不支持在线退款。",
+        ];
+
+  const originalPriceText =
+    originalPrice !== null && originalPrice !== undefined && originalPrice > price
+      ? formatYuan(originalPrice)
+      : "—";
+  const contact = settings?.contact || "demo@example.com";
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 pb-36 pt-3 sm:px-6 sm:py-5 md:pb-8">
-      <div className="mb-3 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/products"))}
-          className="inline-flex items-center gap-0.5 text-sm text-ink-muted hover:text-brand"
-        >
-          <ChevronLeft className="h-4 w-4" />
-          返回
-        </button>
-        <Link to="/products" className="text-sm text-ink-muted hover:text-brand">
-          全部商品
-        </Link>
+    <div className="container">
+      <div className="crumb">
+        <a href="/">首页</a>
+        <span aria-hidden="true">/</span>
+        <a href="/products">周边商城</a>
+        <span aria-hidden="true">/</span>
+        <a href={`/products?category=${product.category.id}`}>{product.category.name}</a>
+        <span aria-hidden="true">/</span>
+        <span>{product.title}</span>
       </div>
 
-      <div className="grid gap-5 md:grid-cols-2 md:gap-8">
-        {/* 图集 */}
+      <div className="detail-top">
         <div>
-          <div className="relative overflow-hidden rounded-card bg-white shadow-soft">
-            <div
-              className="aspect-square w-full cursor-zoom-in"
-              onClick={() => setPreviewOpen(true)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") setPreviewOpen(true);
-              }}
-            >
-              <ImageWithFallback
-                src={images[Math.min(imageIndex, images.length - 1)]}
-                alt={product.title}
-                className="h-full w-full"
-              />
+          <div className="gallery-main">
+            <ImageWithFallback src={activeImage} alt={`${product.title} 商品图（占位图）`} className="h-full w-full" />
+            <div className="pcard-badges">
+              {product.sale_mode === "presale" ? (
+                <span className="tag tag-presale">预售</span>
+              ) : (
+                <span className="tag tag-stock">现货</span>
+              )}
+              {ended && <span className="tag tag-muted">已截单</span>}
+              {soldOut && <span className="tag tag-muted">已售罄</span>}
             </div>
-            {images.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  aria-label="上一张"
-                  className="absolute left-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/25 text-white hover:bg-black/40"
-                  onClick={() => setImageIndex((i) => (i - 1 + images.length) % images.length)}
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="下一张"
-                  className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/25 text-white hover:bg-black/40"
-                  onClick={() => setImageIndex((i) => (i + 1) % images.length)}
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </button>
-                <span className="absolute bottom-3 right-3 rounded-full bg-black/50 px-2.5 py-0.5 text-xs text-white">
-                  {imageIndex + 1}/{images.length}
-                </span>
-              </>
-            )}
           </div>
           {images.length > 1 && (
-            <div className="scrollbar-hide mt-2.5 flex gap-2 overflow-x-auto">
-              {images.map((img, idx) => (
+            <div className="gallery-thumbs">
+              {images.map((img, i) => (
                 <button
-                  key={`${img}-${idx}`}
+                  key={`${img}-${i}`}
                   type="button"
-                  onClick={() => setImageIndex(idx)}
-                  className={clsx(
-                    "h-16 w-16 shrink-0 overflow-hidden rounded-xl border-2 bg-white",
-                    idx === imageIndex ? "border-brand" : "border-transparent",
-                  )}
+                  className={imageIdx === i ? "active" : undefined}
+                  onClick={() => setImageIdx(i)}
+                  aria-label={`查看第 ${i + 1} 张图`}
+                  aria-pressed={imageIdx === i}
                 >
-                  <ImageWithFallback src={img} alt="" className="h-full w-full" />
+                  <ImageWithFallback src={img} alt={`商品图 ${i + 1}`} className="h-full w-full" />
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        {/* 核心信息 */}
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <ProductTypeTag type={product.product_type} />
-            <SaleModeBadge mode={product.sale_mode} />
-            {product.tags.map((t) => (
-              <Link key={t.id} to={`/products?tag_id=${t.id}`} className="chip bg-page text-ink-muted hover:text-brand">
-                # {t.name}
-              </Link>
-            ))}
+        <div>
+          <h1 className="di-title">{product.title}</h1>
+          {product.subtitle && <div className="di-sub">{product.subtitle}</div>}
+          <div className="di-tags">
+            <span className="tag tag-purple">{product.category.name}</span>
+            {product.studio_name && (
+              <span className="tag tag-muted">
+                <Tag size={11} /> {product.studio_name}
+              </span>
+            )}
+            <span className={product.sale_mode === "presale" ? "tag tag-presale" : "tag tag-green"}>
+              {product.sale_mode === "presale" ? "全款预售" : "现货发售"}
+            </span>
+            {soldOut && <span className="tag tag-danger">已售罄</span>}
           </div>
-          <h1 className="mt-2 text-xl font-bold leading-7 sm:text-2xl sm:leading-8">{product.title}</h1>
-          {product.subtitle && <p className="mt-1 text-sm text-ink-muted">{product.subtitle}</p>}
 
-          <div className="mt-3 rounded-2xl bg-gradient-to-r from-brand-soft to-white px-4 py-3">
-            <div className="flex flex-wrap items-baseline gap-2">
-              {selectedSku ? (
-                <PriceText value={displayPrice} size="xl" />
-              ) : (
-                <span className="text-2xl font-bold tabular-nums text-brand">
-                  {product.price_min === product.price_max
-                    ? formatYuan(product.price_min)
-                    : `${formatYuan(product.price_min)} ~ ${formatYuan(product.price_max)}`}
+          <div className="price-panel">
+            <div className="now">
+              <small>¥</small>
+              {formatYuanNumber(price)}
+              {product.specs.length > 0 && (
+                <span style={{ fontSize: 12, color: "var(--muted)", fontWeight: 500, marginLeft: 6 }}>
+                  不同款式价格略有差异
                 </span>
               )}
-              {displayOriginal && displayOriginal > displayPrice && (
-                <PriceText value={displayOriginal} strike size="sm" />
-              )}
             </div>
-            <div className="mt-1 flex flex-wrap gap-3 text-xs text-ink-muted">
+            <div className="meta">
+              <span>
+                划线价 <span className="price-orig">{originalPriceText}</span>
+              </span>
               <span>已售 {product.sales_count} 件</span>
-              <span>浏览 {product.view_count} 次</span>
+              <span>
+                预计发货 {product.sale_mode === "presale" ? formatDate(product.estimated_ship_at) : "48 小时内"}
+              </span>
             </div>
           </div>
 
-          {product.sale_mode === "presale" && product.estimated_ship_at && (
-            <div className="mt-3 flex items-start gap-2.5 rounded-2xl border border-accent/20 bg-accent/5 px-4 py-3 text-sm">
-              <span className="mt-0.5 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-white">预售</span>
-              <div>
-                <div className="font-semibold text-accent">
-                  预计 {product.estimated_ship_at}（{formatMonth(product.estimated_ship_at)}）发货
+          {product.sale_mode === "presale" && (
+            ended ? (
+              <div className="presale-box ended">
+                <div className="row">
+                  <Clock size={15} /> 预售已截单 · {formatDateTime(product.presale_end_at)} 截止
                 </div>
-                <div className="mt-0.5 text-xs text-ink-muted">预售商品按下单顺序发货，请留意工期说明</div>
+                <div className="note">
+                  该预售已截止下单，无法加入购物车或立即购买。预计发货时间为 {formatDate(product.estimated_ship_at)}，已下单的订单不受影响。
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="presale-box">
+                <div className="row">
+                  <Clock size={15} /> 截单时间：{formatDateTime(product.presale_end_at)}（剩余{" "}
+                  <span>{countdownText(product.presale_end_at, now)}</span>）
+                </div>
+                <div className="row">
+                  <Truck size={15} /> 预计发货：{formatDate(product.estimated_ship_at)} 起（约{" "}
+                  {formatMonth(product.estimated_ship_at)}）
+                </div>
+                <div className="note">
+                  全款预售：截单前可下单，截单后统一制作并按预计时间发货；如遇制作进度变化将顺延发货并在公告说明。截单后未支付订单仍可在支付时限内完成支付。
+                </div>
+              </div>
+            )
           )}
 
-          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
-            {product.studio_name && (
-              <span>
-                <span className="text-ink-muted">社团 / 画师：</span>
-                {product.studio_name}
-              </span>
-            )}
-            {product.ip && (
-              <span>
-                <span className="text-ink-muted">IP：</span>
-                <Link to={`/products?ip_id=${product.ip.id}`} className="text-accent hover:underline">
-                  {product.ip.name}
-                </Link>
-              </span>
-            )}
-            {product.character && (
-              <span>
-                <span className="text-ink-muted">角色：</span>
-                <Link
-                  to={`/products?ip_id=${product.ip?.id ?? ""}&character_id=${product.character.id}`}
-                  className="text-accent hover:underline"
-                >
-                  {product.character.name}
-                </Link>
-              </span>
-            )}
-            <Link to={`/products?category_id=${product.category.id}`} className="text-ink-muted hover:text-brand">
-              分类：{product.category.name}
-            </Link>
-          </div>
-
-          {/* 规格选择 */}
-          {specs.length > 0 && (
-            <div ref={specsRef} className="mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-soft">
-              {specs.map((spec, idx) => (
-                <div key={spec.name}>
-                  <div className="mb-2 text-sm font-semibold">{spec.name}</div>
-                  <div className="flex flex-wrap gap-2">
-                    {spec.values.map((value) => {
-                      const disabled = valueDisabled(idx, value);
-                      const active = selection[spec.name] === value;
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => selectValue(idx, value)}
-                          className={clsx(
-                            "relative rounded-full border px-4 py-2 text-sm transition",
-                            active
-                              ? "border-brand bg-brand-soft font-semibold text-brand"
-                              : "border-line bg-white text-ink hover:border-brand/60",
-                            disabled && "cursor-not-allowed border-dashed border-line bg-gray-50 text-ink-muted/50 line-through",
-                          )}
-                        >
-                          {value}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-              <div className="border-t border-line pt-3 text-sm">
-                {selectedSku ? (
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    <span className="text-ink-muted">
-                      已选：<span className="text-ink">{specs.map((sp) => selectedSku.spec_values[sp.name]).join(" / ")}</span>
-                    </span>
-                    <span
-                      className={clsx(
-                        "font-medium",
-                        selectedSku.available ? (selectedSku.unlimited_stock || selectedSku.stock > 5 ? "text-success" : "text-warning") : "text-danger",
-                      )}
+          {product.specs.map((spec) => (
+            <div className="spec-group" key={spec.id}>
+              <div className="spec-label">{spec.name}</div>
+              <div className="spec-opts">
+                {spec.values.map((v) => {
+                  const active = selectedSpecs[spec.name] === v;
+                  const unavailable = !isOptionAvailable(spec.name, v);
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      className={clsx("spec-opt", active && "active")}
+                      style={unavailable && !active ? { opacity: 0.55 } : undefined}
+                      aria-pressed={active}
+                      onClick={() => setSpecOverride((prev) => ({ ...prev, [spec.name]: v }))}
                     >
-                      库存：{stockText(selectedSku)}
-                    </span>
-                    {selectedSku.sku_code && <span className="text-xs text-ink-muted">编码 {selectedSku.sku_code}</span>}
-                  </div>
-                ) : (
-                  <span className="text-ink-muted">
-                    {product.sold_out ? "该商品暂时售罄" : "请选择完整规格，查看库存与对应价格"}
-                  </span>
-                )}
+                      {v}
+                      {unavailable && !active ? "（缺货）" : ""}
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          )}
+          ))}
 
-          {specs.length === 0 && product.skus[0] && (
-            <div className="mt-4 rounded-2xl bg-white px-4 py-3 text-sm shadow-soft">
-              <span className="text-ink-muted">库存：</span>
-              <span
-                className={clsx(
-                  "font-medium",
-                  product.skus[0].available
-                    ? product.skus[0].unlimited_stock || product.skus[0].stock > 5
-                      ? "text-success"
-                      : "text-warning"
-                    : "text-danger",
-                )}
-              >
-                {stockText(product.skus[0])}
-              </span>
-            </div>
-          )}
-
-          {/* 桌面端操作按钮 */}
-          <div className="mt-4 hidden md:block">
-            <ActionButtons desktop />
+          <div className="qty-row">
+            <span className="spec-label" style={{ margin: 0 }}>
+              数量
+            </span>
+            <QuantityStepper value={currentQty} min={1} max={maxQty} onChange={setQty} disabled={!canBuy} />
+            <span className={clsx("stock-hint", stockCls)}>{stockText}</span>
+            {ended && <span className="stock-hint out">已截单，不可购买</span>}
           </div>
 
-          {/* 购买须知 */}
-          {noticeLines && (
-            <details open className="mt-4 rounded-2xl bg-white shadow-soft">
-              <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold">
-                购买须知
-                <span className="float-right text-xs font-normal text-ink-muted">点击展开 / 收起</span>
-              </summary>
-              <div className="whitespace-pre-line border-t border-line px-4 py-3 text-sm leading-6 text-ink-muted">
-                {noticeLines}
-              </div>
-            </details>
-          )}
-        </div>
-      </div>
-
-      {/* 商品描述 */}
-      {product.description && (
-        <section className="mt-6 rounded-card bg-white p-4 shadow-soft sm:p-5">
-          <h2 className="mb-2 text-base font-bold">商品描述</h2>
-          <div className={clsx("relative overflow-hidden", !descExpanded && descLong && "max-h-64")}>
-            <MarkdownView content={product.description} />
-            {!descExpanded && descLong && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-white to-transparent" />
-            )}
-          </div>
-          {descLong && (
+          <div className="detail-actions">
             <button
               type="button"
-              className="mt-2 w-full rounded-full py-2 text-center text-sm font-medium text-accent hover:bg-accent-soft"
-              onClick={() => setDescExpanded((v) => !v)}
+              className={clsx("btn btn-soft", favorited && "on")}
+              style={{ flex: "0 0 auto", minWidth: 112 }}
+              disabled={favPending}
+              onClick={() => toggleFavorite(product.id, !favorited)}
+              aria-pressed={favorited}
             >
-              {descExpanded ? "收起" : "展开全部"}
+              <Heart size={17} fill={favorited ? "currentColor" : "none"} /> {favorited ? "已收藏" : "收藏"}
             </button>
-          )}
-        </section>
-      )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!canBuy || addCartMutation.isPending}
+              onClick={doAddCart}
+            >
+              <ShoppingCart size={17} /> 加入购物车
+            </button>
+            <button type="button" className="btn btn-pink" disabled={!canBuy} onClick={doBuyNow}>
+              立即购买
+            </button>
+          </div>
 
-      {/* 相关推荐 */}
+          <div className="service-row">
+            <span>
+              <ShieldCheck size={14} /> 虚构示例 · 不涉及真实 IP
+            </span>
+            <span>
+              <Wallet size={14} /> 模拟支付
+            </span>
+            <span>
+              <Truck size={14} /> 满 ¥{formatYuanNumber(settings?.free_shipping_threshold ?? 9900)} 包邮
+            </span>
+            <span>
+              <RotateCcw size={14} /> 未发货可申请退款
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="detail-extra">
+        <div className="panel">
+          <h3>商品详情</h3>
+          <div className="prose">
+            <MarkdownView content={product.description} />
+          </div>
+        </div>
+        <div className="panel">
+          <h3>{product.sale_mode === "presale" ? "预售说明" : "购买须知"}</h3>
+          {product.purchase_notice ? (
+            <MarkdownView content={product.purchase_notice} />
+          ) : (
+            <ul className="notice-list">
+              {defaultNotices.map((t) => (
+                <li key={t}>
+                  <Check size={14} />
+                  <span>{t}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="service-row" style={{ marginTop: 14 }}>
+            <span>
+              <Info size={14} /> 客服：仅展示静态联系方式
+            </span>
+            <span>
+              <Mail size={14} /> {contact}
+            </span>
+          </div>
+        </div>
+      </div>
+
       {product.related_products.length > 0 && (
-        <section className="mt-6">
-          <h2 className="mb-3 text-base font-bold">相关推荐</h2>
-          <div className="scrollbar-hide -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0">
+        <section className="section">
+          <div className="section-head">
+            <div>
+              <h2>
+                <span className="dot" />
+                相关推荐
+              </h2>
+              <div className="sub">同分类的其他在售商品（固定规则推荐，非个性化）</div>
+            </div>
+          </div>
+          <div className="product-grid">
             {product.related_products.map((p) => (
-              <div key={p.id} className="w-36 shrink-0 sm:w-auto">
-                <ProductCard product={p} />
-              </div>
+              <ProductCard key={p.id} product={p} favorited={favIds.has(p.id)} />
             ))}
           </div>
         </section>
-      )}
-
-      {/* 移动端吸底操作栏 */}
-      <div className="safe-bottom fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom,0px))] z-30 border-t border-line bg-white/95 px-3 py-2 backdrop-blur md:hidden">
-        <ActionButtons />
-      </div>
-
-      {/* 全屏图片预览 */}
-      {previewOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90" onClick={() => setPreviewOpen(false)}>
-          <button
-            type="button"
-            className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white"
-            aria-label="关闭预览"
-            onClick={() => setPreviewOpen(false)}
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <img
-            src={images[imageIndex]}
-            alt={product.title}
-            className="max-h-[86vh] max-w-[94vw] object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-          {images.length > 1 && (
-            <>
-              <button
-                type="button"
-                aria-label="上一张"
-                className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setImageIndex((i) => (i - 1 + images.length) % images.length);
-                }}
-              >
-                <ChevronLeft className="h-6 w-6" />
-              </button>
-              <button
-                type="button"
-                aria-label="下一张"
-                className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setImageIndex((i) => (i + 1) % images.length);
-                }}
-              >
-                <ChevronRight className="h-6 w-6" />
-              </button>
-              <span className="absolute bottom-6 rounded-full bg-white/15 px-3 py-1 text-sm text-white">
-                {imageIndex + 1}/{images.length}
-              </span>
-            </>
-          )}
-        </div>
       )}
     </div>
   );

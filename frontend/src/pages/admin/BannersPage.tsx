@@ -7,7 +7,7 @@ import { ConfirmDialog, ErrorBlock, Field, ImageWithFallback, Modal, Skeleton, S
 import { PageHeader, SingleImageUploader, TableEmpty, TableWrap, Td, Th } from "@/components/admin/AdminUI";
 import { formatDateTime, isoToLocalInput, localInputToIso } from "@/lib/time";
 import { toast } from "@/stores/toast";
-import type { BannerAdmin } from "@/types";
+import type { BannerAdmin } from "@/types/admin";
 
 interface BannerForm {
   title: string;

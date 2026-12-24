@@ -7,7 +7,9 @@
 | 风格 | REST + JSON；UTF-8；请求 / 响应 `Content-Type: application/json`（上传接口为 `multipart/form-data`） |
 | 关联文档 | [PRD](./PRD.md) · [数据模型](./DATA_MODEL.md) · [页面清单](./PAGES.md) |
 
-> **实现状态（2026-12-24，阶段四完成）**：按数据库 v3.0 口径，已实现并冻结 **U01–U09、U12–U39、A01–A10、A22–A59**（全部业务接口，共 69 个 OpenAPI path）；仅余前端页面（阶段五 / 六）与联调验收（阶段七）。详见 `docs/阶段报告/阶段一-数据库与后端骨架.md`、`阶段二-鉴权.md`、`阶段三-商品分类与上传接口.md`、`阶段四-购物车地址与订单.md`。
+> **实现状态（2026-12-24，阶段四完成）**：按数据库 v3.0 口径，已实现并冻结 **U01–U09、U12–U39、A01–A10、A22–A59**（全部业务接口，共 69 个 OpenAPI path）；阶段五已完成前台页面，仅余后台页面迁移（阶段六）与联调验收（阶段七）。详见 `docs/阶段报告/阶段一-数据库与后端骨架.md`、`阶段二-鉴权.md`、`阶段三-商品分类与上传接口.md`、`阶段四-购物车地址与订单.md`。
+>
+> **前台页面实现回写（2026-12-24，阶段五完成）**：前台 S01–S14 共 14 个页面已按 `prototype/storefront.html`、UI/UX 规范 v1.1 与本文 v3.0 契约重做并接入 U01–U09、U12–U39 全部前台接口（后端 69 个 path 未改动）。前台路由：移除 `/announcements`、`/announcements/:id`、`/about`，新增 `/presale`、`/account/favorites`；登录/注册为顶层全屏页；列表参数统一为 `?category=&q=&sort=&page=`，结算支持 `?mode=buy&sku_id=&qty=`，订单列表 `?status=&page=`。详情与验收见 `docs/阶段报告/阶段五-前台页面.md`。
 >
 > **v3.0 口径覆盖本文 v2.0 正文的差异**（以数据库设计文档 v3.0 与上述阶段报告为准，阶段七统一审校）：
 > - **分类恢复两级**：`GET /categories` 返回两级树（含 `level` 生成列，只读）；`POST/PATCH /admin/categories` 接受 `parent_id`（必须为启用的一级分类），删除有子级返回 `409 CATEGORY_HAS_CHILDREN`；`CATEGORY_DEPTH_EXCEEDED` 不再使用。商品只挂叶子分类；按一级筛选展开启用二级。

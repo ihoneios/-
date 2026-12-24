@@ -8,7 +8,7 @@ import type {
   DashboardOverview,
   Paginated,
   UserStatus,
-} from "@/types";
+} from "@/types/admin";
 
 export const adminOpsApi = {
   dashboard: (range: "today" | "7d" | "30d") =>

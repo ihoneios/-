@@ -26,3 +26,21 @@ export function formatPriceRange(min: number, max: number): string {
   if (min === max) return formatYuan(min);
   return `${formatYuan(min)} - ${formatYuan(max)}`;
 }
+
+/** 价格简写：整元省略小数（¥58），否则保留两位（¥58.50）—— 用于商品卡/详情/订单展示 */
+export function formatYuanShort(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return "¥0";
+  if (cents % 100 === 0) return `¥${cents / 100}`;
+  return formatYuan(cents);
+}
+
+/** 金额数字部分（不含 ¥）：整元不带小数，否则两位小数带千分位 */
+export function formatYuanNumber(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return "0";
+  const value = cents / 100;
+  const whole = cents % 100 === 0;
+  return value.toLocaleString("zh-CN", {
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: whole ? 0 : 2,
+  });
+}

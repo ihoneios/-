@@ -1,6 +1,7 @@
 import { Minus, Plus } from "lucide-react";
 import clsx from "clsx";
 
+/** 数量步进器（.stepper）：受控组件，边界由 min/max 决定 */
 export function QuantityStepper({
   value,
   min = 1,
@@ -16,39 +17,24 @@ export function QuantityStepper({
   disabled?: boolean;
   size?: "sm" | "md";
 }) {
-  const btn = size === "sm" ? "h-7 w-7" : "h-8 w-8";
-  const box = size === "sm" ? "h-7 w-9 text-xs" : "h-8 w-11 text-sm";
   return (
-    <div className="inline-flex items-center overflow-hidden rounded-full border border-line bg-white">
+    <div className={clsx("stepper", size === "sm" && "small")}>
       <button
         type="button"
         aria-label="减少数量"
-        className={clsx(btn, "flex items-center justify-center text-ink-muted disabled:opacity-35")}
         disabled={disabled || value <= min}
         onClick={() => onChange(Math.max(min, value - 1))}
       >
-        <Minus className="h-3.5 w-3.5" />
+        <Minus size={size === "sm" ? 14 : 16} />
       </button>
-      <input
-        type="text"
-        inputMode="numeric"
-        aria-label="数量"
-        className={clsx(box, "border-x border-line text-center outline-none")}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => {
-          const n = Number(e.target.value.replace(/\D/g, ""));
-          if (Number.isFinite(n) && n >= min && n <= max) onChange(n);
-        }}
-      />
+      <span aria-live="polite">{value}</span>
       <button
         type="button"
         aria-label="增加数量"
-        className={clsx(btn, "flex items-center justify-center text-ink-muted disabled:opacity-35")}
         disabled={disabled || value >= max}
         onClick={() => onChange(Math.min(max, value + 1))}
       >
-        <Plus className="h-3.5 w-3.5" />
+        <Plus size={size === "sm" ? 14 : 16} />
       </button>
     </div>
   );

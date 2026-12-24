@@ -1,216 +1,522 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { AlertCircle, Package } from "lucide-react";
 import clsx from "clsx";
+import { ApiError } from "@/api/http";
 import { orderApi } from "@/api/orders";
-import { EmptyState, ErrorBlock, ImageWithFallback, Pagination, Skeleton } from "@/components/ui";
-import { OrderStatusBadge, RefundStatusBadge } from "@/components/storefront/Badges";
-import { OrderActionButtons } from "@/components/storefront/OrderActionButtons";
-import { formatDateTime } from "@/lib/time";
+import { ConfirmDialog, ErrorBlock, ImageWithFallback, Modal, Skeleton, Spinner } from "@/components/ui";
+import { ORDER_STATUS_LABEL } from "@/lib/constants";
 import { formatYuan } from "@/lib/money";
-import type { OrderListItem, OrderStatus } from "@/types";
+import { formatDateTime } from "@/lib/time";
+import { toast } from "@/stores/toast";
+import type { OrderListItem, OrderStatus, RefundStatus, UserOrderAction } from "@/types";
 
-const TABS: { value: string; label: string }[] = [
-  { value: "all", label: "全部" },
-  { value: "pending_payment", label: "待支付" },
-  { value: "paid", label: "待发货" },
-  { value: "shipped", label: "已发货" },
-  { value: "completed", label: "已完成" },
-  { value: "closed", label: "已关闭" },
-];
+const TABS = [
+  { k: "all", label: "全部" },
+  { k: "pending_payment", label: "待付款" },
+  { k: "paid", label: "待发货" },
+  { k: "shipped", label: "待收货" },
+  { k: "completed", label: "已完成" },
+  { k: "closed", label: "已取消" },
+] as const;
+type TabKey = (typeof TABS)[number]["k"];
+const TAB_KEYS = new Set<string>(TABS.map((t) => t.k));
+const ORDER_PAGE_SIZE = 10;
 
-const EMPTY_TEXT: Record<string, { title: string; desc: string }> = {
-  all: { title: "还没有订单", desc: "去挑几件喜欢的周边吧" },
-  pending_payment: { title: "还没有待支付的订单", desc: "下单后请在有效期内完成支付" },
-  paid: { title: "没有待发货的订单", desc: "已支付的订单会在这里等待商家发货" },
-  shipped: { title: "没有已发货的订单", desc: "商家发货后可以在这里查看物流并确认收货" },
-  completed: { title: "还没有已完成的订单", desc: "确认收货后的订单会出现在这里" },
-  closed: { title: "没有已关闭的订单", desc: "已取消或已退款的订单会归到这里" },
+interface OrderCounts {
+  all: number;
+  pending_payment: number;
+  paid: number;
+  shipped: number;
+  completed: number;
+  closed: number;
+}
+
+async function fetchCounts(): Promise<OrderCounts> {
+  const keys = ["all", "pending_payment", "paid", "shipped", "completed", "closed"] as const;
+  const res = await Promise.all(keys.map((status) => orderApi.list({ status, page: 1, page_size: 1 })));
+  const out = {} as OrderCounts;
+  keys.forEach((k, i) => {
+    out[k] = res[i].total;
+  });
+  return out;
+}
+
+const STATUS_CLASS: Record<OrderStatus, string> = {
+  pending_payment: "st-pending",
+  paid: "st-paid",
+  shipped: "st-shipped",
+  completed: "st-completed",
+  cancelled: "st-cancelled",
+  refunded: "st-refunded",
 };
 
-const PAGE_SIZE = 10;
+function RefundTag({ status }: { status: RefundStatus }) {
+  if (status === "requested") return <span className="tag tag-danger">退款申请中</span>;
+  if (status === "rejected") return <span className="tag tag-muted">退款被拒</span>;
+  if (status === "completed") return <span className="tag tag-pink">已退款</span>;
+  return null;
+}
+
+type ConfirmKind = "cancel" | "confirm_receipt";
+interface PendingConfirm {
+  kind: ConfirmKind;
+  orderNo: string;
+}
+interface RefundTarget {
+  orderNo: string;
+  amount: number;
+}
 
 export function OrdersPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const rawStatus = searchParams.get("status") || "all";
-  const status = TABS.some((t) => t.value === rawStatus) ? rawStatus : "all";
+  const tab: TabKey = TAB_KEYS.has(rawStatus) ? (rawStatus as TabKey) : "all";
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
 
-  const [mobileItems, setMobileItems] = useState<OrderListItem[]>([]);
-  const lastStatus = useRef(status);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+  const [refundTarget, setRefundTarget] = useState<RefundTarget | null>(null);
+  const [refundReason, setRefundReason] = useState("");
+  const [refundError, setRefundError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (lastStatus.current !== status) {
-      lastStatus.current = status;
-      setMobileItems([]);
-    }
-  }, [status]);
-
-  const { data, isLoading, isError, isFetching, refetch } = useQuery({
-    queryKey: ["orders", status, page],
-    queryFn: () => orderApi.list({ status, page, page_size: PAGE_SIZE }),
+  const countsQuery = useQuery({
+    queryKey: ["orders", "counts"],
+    queryFn: fetchCounts,
+    staleTime: 15_000,
   });
-
-  useEffect(() => {
-    if (!data) return;
-    setMobileItems((prev) => {
-      if (page === 1) return data.items;
-      const seen = new Set(prev.map((o) => o.order_no));
-      return [...prev, ...data.items.filter((o) => !seen.has(o.order_no))];
-    });
-  }, [data, page]);
-
-  const setTab = (value: string) => {
-    const next = new URLSearchParams();
-    if (value !== "all") next.set("status", value);
-    setSearchParams(next);
-    window.scrollTo({ top: 0 });
+  const counts: OrderCounts = countsQuery.data ?? {
+    all: 0,
+    pending_payment: 0,
+    paid: 0,
+    shipped: 0,
+    completed: 0,
+    closed: 0,
   };
 
-  const setPage = (p: number) => {
+  const listQuery = useQuery({
+    queryKey: ["orders", "list", tab, page],
+    queryFn: () => orderApi.list({ status: tab, page, page_size: ORDER_PAGE_SIZE }),
+    placeholderData: (prev) => prev,
+  });
+
+  const setTab = (k: TabKey) => {
     const next = new URLSearchParams(searchParams);
-    if (p <= 1) next.delete("page");
-    else next.set("page", String(p));
+    if (k === "all") next.delete("status");
+    else next.set("status", k);
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const setPage = (n: number) => {
+    const next = new URLSearchParams(searchParams);
+    if (n <= 1) next.delete("page");
+    else next.set("page", String(n));
     setSearchParams(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const onOrderUpdated = () => {
+  const refreshOrders = () => {
     void queryClient.invalidateQueries({ queryKey: ["orders"] });
   };
 
-  const renderCard = (order: OrderListItem) => (
-    <div key={order.order_no} className="card overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="text-xs text-ink-muted">订单号</span>
-          <span className="truncate text-sm font-medium">{order.order_no}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {order.refund_status === "requested" && order.status === "paid" && (
-            <span className="chip bg-amber-50 text-amber-700">退款审核中</span>
-          )}
-          {order.refund_status === "rejected" && order.status === "paid" && (
-            <span className="chip bg-red-50 text-red-600">退款被拒</span>
-          )}
-          {order.refund_status === "completed" && order.status === "refunded" && (
-            <RefundStatusBadge status={order.refund_status} />
-          )}
-          <OrderStatusBadge status={order.status as OrderStatus} refundStatus={order.refund_status} />
-        </div>
-      </div>
+  const actionMutation = useMutation({
+    mutationFn: async (vars: { kind: "cancel" | "confirm_receipt" | "refund"; orderNo: string; reason?: string }) => {
+      if (vars.kind === "cancel") return orderApi.cancel(vars.orderNo);
+      if (vars.kind === "confirm_receipt") return orderApi.confirmReceipt(vars.orderNo);
+      return orderApi.refund(vars.orderNo, vars.reason || "");
+    },
+    onSuccess: (_data, vars) => {
+      if (vars.kind === "cancel") toast.success("订单已取消，库存已回补");
+      else if (vars.kind === "confirm_receipt") toast.success("已确认收货，感谢支持");
+      else {
+        toast.success("退款申请已提交，等待运营审核");
+        setRefundTarget(null);
+        setRefundReason("");
+        setRefundError(null);
+      }
+      setPendingConfirm(null);
+      refreshOrders();
+      void queryClient.invalidateQueries({ queryKey: ["order", vars.orderNo] });
+      void queryClient.invalidateQueries({ queryKey: ["cart"] });
+    },
+    onError: (e) => {
+      const err = e instanceof ApiError ? e : null;
+      if (err?.code === "ORDER_EXPIRED") {
+        toast.error("订单已超时关闭");
+        setPendingConfirm(null);
+        refreshOrders();
+      } else if (err?.code === "ORDER_ALREADY_PAID") {
+        toast.info("订单已支付");
+        setPendingConfirm(null);
+        refreshOrders();
+      } else {
+        toast.error(err?.message || "操作失败，请稍后重试");
+        if (
+          err &&
+          ["ORDER_STATUS_NOT_ALLOWED", "ORDER_NOT_FOUND", "REFUND_ALREADY_REQUESTED", "REFUND_NOT_ALLOWED"].includes(
+            err.code,
+          )
+        ) {
+          setPendingConfirm(null);
+          refreshOrders();
+        }
+        if (err?.code === "VALIDATION_ERROR") {
+          const fe = Array.isArray(err.details)
+            ? (err.details as { field?: string; msg?: string }[])
+            : [];
+          const reasonErr = fe.find((x) => x.field === "reason");
+          if (reasonErr?.msg) setRefundError(reasonErr.msg);
+        }
+      }
+    },
+  });
 
-      <Link to={`/orders/${order.order_no}`} className="block px-4 py-3">
-        <div className="space-y-2.5">
-          {order.items_preview.map((it, idx) => (
-            <div key={idx} className="flex items-center gap-3">
-              <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-brand-soft">
-                <ImageWithFallback src={it.image_url} alt={it.title} className="h-full w-full" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="line-clamp-1 text-sm font-medium">{it.title}</div>
-                <div className="mt-0.5 text-xs text-ink-muted">{it.specs_text || "默认规格"}</div>
-              </div>
-              <div className="shrink-0 text-right text-xs text-ink-muted">× {it.quantity}</div>
-            </div>
-          ))}
-          {order.item_count > order.items_preview.length && (
-            <div className="text-xs text-ink-muted">共 {order.item_count} 件商品，点击查看全部</div>
-          )}
-        </div>
-      </Link>
+  const askCancel = (order: OrderListItem) => setPendingConfirm({ kind: "cancel", orderNo: order.order_no });
+  const askConfirmReceipt = (order: OrderListItem) =>
+    setPendingConfirm({ kind: "confirm_receipt", orderNo: order.order_no });
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
-        <div className="text-xs text-ink-muted">
-          下单于 {formatDateTime(order.created_at)}
-          <div className="mt-0.5 text-sm text-ink">
-            {order.paid_amount > 0 ? "实付 " : "应付 "}
-            <span className="font-bold text-brand">{formatYuan(order.paid_amount > 0 ? order.paid_amount : order.payable_amount)}</span>
-            <span className="ml-1 text-xs text-ink-muted">共 {order.item_count} 件</span>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <OrderActionButtons
-            orderNo={order.order_no}
-            actions={order.allowed_actions}
-            onUpdated={onOrderUpdated}
-            size="sm"
-          />
-          <Link
-            to={`/orders/${order.order_no}`}
-            className="btn min-h-[34px] border border-line bg-white px-4 text-xs text-ink hover:bg-page"
+  const openRefundModal = (order: OrderListItem) => {
+    setRefundReason("");
+    setRefundError(null);
+    setRefundTarget({
+      orderNo: order.order_no,
+      amount: order.paid_amount > 0 ? order.paid_amount : order.payable_amount,
+    });
+  };
+
+  const submitRefund = () => {
+    if (!refundTarget) return;
+    const reason = refundReason.trim();
+    if (!reason) {
+      setRefundError("请填写退款原因");
+      return;
+    }
+    if (reason.length > 200) {
+      setRefundError("退款原因最多 200 字");
+      return;
+    }
+    if (actionMutation.isPending) return;
+    actionMutation.mutate({ kind: "refund", orderNo: refundTarget.orderNo, reason });
+  };
+
+  const renderActions = (order: OrderListItem) => {
+    const actions: UserOrderAction[] = order.allowed_actions ?? [];
+    const detailBtn = (
+      <button
+        key="detail"
+        type="button"
+        className="btn btn-outline btn-sm"
+        onClick={(e) => {
+          e.stopPropagation();
+          navigate(`/orders/${order.order_no}`);
+        }}
+      >
+        查看详情
+      </button>
+    );
+    if (order.refund_status === "requested") {
+      return (
+        <>
+          {detailBtn}
+          <span className="tag tag-danger" style={{ alignSelf: "center" }}>
+            退款审核中
+          </span>
+        </>
+      );
+    }
+    const btns: React.ReactNode[] = [detailBtn];
+    if (order.status === "pending_payment") {
+      if (actions.includes("cancel")) {
+        btns.push(
+          <button
+            key="cancel"
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              askCancel(order);
+            }}
           >
-            查看详情
-          </Link>
-        </div>
-      </div>
-    </div>
-  );
+            取消订单
+          </button>,
+        );
+      }
+      if (actions.includes("pay")) {
+        btns.push(
+          <button
+            key="pay"
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate(`/pay/${order.order_no}`);
+            }}
+          >
+            去支付
+          </button>,
+        );
+      }
+    } else if (order.status === "paid") {
+      if (actions.includes("apply_refund")) {
+        btns.push(
+          <button
+            key="refund"
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              openRefundModal(order);
+            }}
+          >
+            {order.refund_status === "rejected" ? "再次申请退款" : "申请退款"}
+          </button>,
+        );
+      }
+    } else if (order.status === "shipped") {
+      if (actions.includes("confirm_receipt")) {
+        btns.push(
+          <button
+            key="receipt"
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              askConfirmReceipt(order);
+            }}
+          >
+            确认收货
+          </button>,
+        );
+      }
+    }
+    return btns;
+  };
+
+  const items = listQuery.data?.items ?? [];
+  const total = listQuery.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / ORDER_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-4 sm:px-6 sm:py-6">
-      <h1 className="mb-3 text-xl font-bold">我的订单</h1>
-      <div className="scrollbar-hide -mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+    <div className="container">
+      <div className="crumb">
+        <a href="/account">我的</a>
+        <span aria-hidden="true">/</span>
+        <span>我的订单</span>
+      </div>
+      <div className="page-head" style={{ paddingTop: 0 }}>
+        <h1>我的订单</h1>
+        <p>待付款 / 待发货 / 待收货 / 已完成 / 已取消 · 已退款订单归入「已取消」并带已退款标签</p>
+      </div>
+
+      <div className="order-tabs" role="tablist" aria-label="订单状态筛选">
         {TABS.map((t) => (
           <button
-            key={t.value}
+            key={t.k}
             type="button"
-            onClick={() => setTab(t.value)}
-            className={clsx(
-              "shrink-0 rounded-full px-4 py-2 text-sm font-medium transition",
-              status === t.value ? "bg-brand text-white" : "bg-white text-ink shadow-soft hover:text-brand",
-            )}
+            role="tab"
+            aria-selected={tab === t.k}
+            className={clsx(tab === t.k && "active")}
+            onClick={() => setTab(t.k)}
           >
             {t.label}
+            <span className="cnt">{counts[t.k]}</span>
           </button>
         ))}
       </div>
 
-      {isLoading ? (
-        <div className="space-y-3">
+      {listQuery.isLoading ? (
+        <div>
           {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-40 w-full" />
+            <Skeleton key={i} className="mb-4 h-[190px] w-full rounded-[18px]" />
           ))}
         </div>
-      ) : isError ? (
-        <ErrorBlock message="订单加载失败" onRetry={() => void refetch()} />
-      ) : !data || data.items.length === 0 ? (
-        <EmptyState
-          title={EMPTY_TEXT[status]?.title ?? "还没有订单"}
-          description={EMPTY_TEXT[status]?.desc}
-          action={
-            <Link to="/products" className="btn-primary">
-              去逛逛
-            </Link>
-          }
-        />
+      ) : listQuery.isError ? (
+        <ErrorBlock message="订单列表加载失败，请稍后重试" onRetry={() => void listQuery.refetch()} />
+      ) : items.length === 0 ? (
+        <div className="empty">
+          <div className="e-ico">
+            <Package size={34} />
+          </div>
+          <b>这里还没有订单</b>
+          <p>{tab === "all" ? "去周边商城看看有什么喜欢的吧" : "当前状态下暂无订单"}</p>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate("/products")}>
+            去逛逛
+          </button>
+        </div>
       ) : (
         <>
-          {/* 桌面端：按当前页渲染 */}
-          <div className="hidden space-y-3 md:block">{data.items.map(renderCard)}</div>
-          {/* 移动端：累积加载 */}
-          <div className="space-y-3 md:hidden">{mobileItems.map(renderCard)}</div>
-
-          <div className="hidden md:block">
-            <Pagination page={page} pageSize={PAGE_SIZE} total={data.total} onChange={setPage} />
-          </div>
-          <div className="mt-4 flex flex-col items-center gap-2 md:hidden">
-            {mobileItems.length < data.total ? (
-              <button
-                type="button"
-                className="btn-outline w-40"
-                disabled={isFetching}
-                onClick={() => setPage(page + 1)}
-              >
-                {isFetching ? "加载中…" : "加载更多"}
+          {items.map((order) => {
+            const closed = order.status === "cancelled" || order.status === "refunded";
+            const amount =
+              order.status === "pending_payment" || order.status === "cancelled"
+                ? order.payable_amount
+                : order.paid_amount || order.payable_amount;
+            return (
+              <div className="order-card" key={order.order_no}>
+                <div className="order-head">
+                  <div className="no">
+                    订单号 {order.order_no} <span>· {formatDateTime(order.created_at)}</span>
+                  </div>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                    <RefundTag status={order.refund_status} />
+                    <span className={clsx("status-badge", STATUS_CLASS[order.status])}>
+                      {ORDER_STATUS_LABEL[order.status]}
+                    </span>
+                  </div>
+                </div>
+                <div className="order-body">
+                  {order.items_preview.map((it, idx) => (
+                    <div
+                      className="order-item-row"
+                      key={`${order.order_no}-${idx}`}
+                      onClick={() => navigate(`/orders/${order.order_no}`)}
+                    >
+                      <ImageWithFallback src={it.image_url} alt={`${it.title} 占位图`} className="h-full w-full" />
+                      <div className="oi-main">
+                        <div className="oi-title">{it.title}</div>
+                        <div className="oi-spec">{it.specs_text}</div>
+                      </div>
+                      <div className="oi-right">× {it.quantity}</div>
+                    </div>
+                  ))}
+                </div>
+                <div className="order-foot">
+                  <div className="of-total">
+                    共 {order.item_count} 件 · {closed ? "订单金额" : "实付"} <b>{formatYuan(amount)}</b>
+                  </div>
+                  <div className="of-actions">{renderActions(order)}</div>
+                </div>
+              </div>
+            );
+          })}
+          {total > ORDER_PAGE_SIZE && (
+            <div className="pagination">
+              <button type="button" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
+                上一页
               </button>
-            ) : (
-              <span className="text-xs text-ink-muted">已经到底啦</span>
-            )}
-          </div>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className={currentPage === n ? "active" : undefined}
+                  aria-current={currentPage === n ? "page" : undefined}
+                  onClick={() => setPage(n)}
+                >
+                  {n}
+                </button>
+              ))}
+              <button type="button" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>
+                下一页
+              </button>
+            </div>
+          )}
         </>
       )}
+
+      <ConfirmDialog
+        open={pendingConfirm?.kind === "cancel"}
+        title="取消订单"
+        description="取消后订单将关闭并回补占用库存，确定取消该订单吗？"
+        confirmText="取消订单"
+        danger
+        loading={actionMutation.isPending}
+        onConfirm={() => {
+          if (pendingConfirm) actionMutation.mutate({ kind: "cancel", orderNo: pendingConfirm.orderNo });
+        }}
+        onCancel={() => {
+          if (!actionMutation.isPending) setPendingConfirm(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingConfirm?.kind === "confirm_receipt"}
+        title="确认收货"
+        description="确认已经收到商品并检查无误吗？确认后订单将变为「已完成」。"
+        confirmText="确认收货"
+        loading={actionMutation.isPending}
+        onConfirm={() => {
+          if (pendingConfirm) actionMutation.mutate({ kind: "confirm_receipt", orderNo: pendingConfirm.orderNo });
+        }}
+        onCancel={() => {
+          if (!actionMutation.isPending) setPendingConfirm(null);
+        }}
+      />
+
+      <Modal
+        open={!!refundTarget}
+        onClose={() => {
+          if (!actionMutation.isPending) setRefundTarget(null);
+        }}
+        title="申请退款"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={actionMutation.isPending}
+              onClick={() => setRefundTarget(null)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={actionMutation.isPending}
+              onClick={submitRefund}
+            >
+              {actionMutation.isPending ? <Spinner className="h-4 w-4" /> : "提交申请"}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 13, color: "var(--ink2)", lineHeight: 1.7, marginBottom: 12 }}>
+          订单 {refundTarget?.orderNo}，退款金额{" "}
+          <b style={{ color: "#E02D5B" }}>{formatYuan(refundTarget?.amount ?? 0)}</b>
+          。仅未发货订单可申请在线退款，提交后由运营审核。
+        </p>
+        <label
+          htmlFor="refundReason"
+          style={{
+            display: "block",
+            fontSize: 12.5,
+            fontWeight: 600,
+            color: "var(--ink2)",
+            marginBottom: 5,
+          }}
+        >
+          退款原因（必填，最多 200 字）
+        </label>
+        <textarea
+          id="refundReason"
+          className={`ipt${refundError ? " err" : ""}`}
+          maxLength={200}
+          style={{
+            width: "100%",
+            height: 86,
+            borderRadius: 10,
+            padding: "9px 12px",
+            resize: "vertical",
+            outline: "none",
+            background: "#FBFAFF",
+          }}
+          placeholder="请说明退款原因，便于运营审核"
+          value={refundReason}
+          onChange={(e) => {
+            setRefundReason(e.target.value);
+            if (refundError) setRefundError(null);
+          }}
+        />
+        {refundError ? (
+          <div style={{ color: "var(--danger)", fontSize: 12, marginTop: 6 }}>
+            <AlertCircle size={12} style={{ display: "inline", verticalAlign: -2 }} /> {refundError}
+          </div>
+        ) : (
+          <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 6 }}>{refundReason.trim().length}/200</div>
+        )}
+      </Modal>
     </div>
   );
 }

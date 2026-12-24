@@ -6,7 +6,7 @@ import { adminCatalogApi } from "@/api/adminCatalog";
 import { ConfirmDialog, ErrorBlock, Field, Modal, Skeleton, Spinner } from "@/components/ui";
 import { PageHeader, TableEmpty, TableWrap, Td, Th } from "@/components/admin/AdminUI";
 import { toast } from "@/stores/toast";
-import type { TagAdmin } from "@/types";
+import type { TagAdmin } from "@/types/admin";
 
 export function TagsPage() {
   const queryClient = useQueryClient();

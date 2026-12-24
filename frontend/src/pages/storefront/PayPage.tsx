@@ -1,74 +1,81 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import { useNavigate, useParams } from "react-router-dom";
+import { AlertCircle, Check, Clock, Info, Wallet } from "lucide-react";
+import clsx from "clsx";
 import { ApiError } from "@/api/http";
 import { orderApi } from "@/api/orders";
-import { ConfirmDialog, EmptyState, ErrorBlock, PriceText, Skeleton, Spinner } from "@/components/ui";
-import { useCountdown } from "@/hooks/useCountdown";
+import { ConfirmDialog, ErrorBlock, Skeleton, Spinner } from "@/components/ui";
+import { ORDER_STATUS_LABEL } from "@/lib/constants";
+import { formatYuan, formatYuanNumber } from "@/lib/money";
+import { countdownText } from "@/lib/time";
+import { useNow } from "@/hooks/useNow";
 import { toast } from "@/stores/toast";
-import { formatCountdown } from "@/lib/time";
-import { formatYuan } from "@/lib/money";
+
+function PaySkeleton() {
+  return (
+    <div className="container">
+      <div className="pay-wrap">
+        <Skeleton className="mb-4 h-[46px] w-full rounded-full" />
+        <Skeleton className="h-[420px] w-full rounded-[22px]" />
+      </div>
+    </div>
+  );
+}
 
 export function PayPage() {
-  const { orderNo = "" } = useParams<{ orderNo: string }>();
+  const { orderNo = "" } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [confirmCancel, setConfirmCancel] = useState(false);
-  const expiredHandled = useRef(false);
+  const now = useNow(1000);
+  const skewRef = useRef(0);
+  const expiredRef = useRef(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
 
-  const { data: order, isLoading, isError, error, refetch, isFetching } = useQuery({
+  const {
+    data: order,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ["order", orderNo],
     queryFn: () => orderApi.get(orderNo),
     enabled: !!orderNo,
     retry: false,
-    staleTime: 0,
   });
 
-  const remaining = useCountdown(
-    order && order.status === "pending_payment" ? order.expire_at : null,
-    order?.server_time,
-  );
+  useEffect(() => {
+    if (order?.server_time) {
+      skewRef.current = new Date(order.server_time).getTime() - Date.now();
+    }
+  }, [order?.server_time]);
 
   useEffect(() => {
-    if (!order) return;
-    if (order.status !== "pending_payment") {
-      expiredHandled.current = false;
-      return;
-    }
-    if (remaining <= 0 && !expiredHandled.current) {
-      expiredHandled.current = true;
-      void refetch();
-    }
-  }, [order, remaining, refetch]);
-
-  useEffect(() => {
-    expiredHandled.current = false;
+    expiredRef.current = false;
+    setCancelOpen(false);
   }, [orderNo]);
 
   const payMutation = useMutation({
     mutationFn: () => orderApi.pay(orderNo),
     onSuccess: (updated) => {
       queryClient.setQueryData(["order", orderNo], updated);
+      toast.success("模拟支付成功");
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
-      toast.success("支付成功");
-      navigate(`/pay-result/${orderNo}`, { replace: true });
+      void queryClient.invalidateQueries({ queryKey: ["cart"] });
     },
-    onError: (err) => {
-      const e = err instanceof ApiError ? err : null;
-      if (e?.code === "ORDER_ALREADY_PAID") {
+    onError: (e) => {
+      const err = e instanceof ApiError ? e : null;
+      if (err?.code === "ORDER_EXPIRED") {
+        toast.error("订单已超时关闭，库存已释放");
+      } else if (err?.code === "ORDER_ALREADY_PAID") {
         toast.info("订单已支付，请勿重复支付");
-        void refetch().then(() => navigate(`/pay-result/${orderNo}`, { replace: true }));
-      } else if (e?.code === "ORDER_EXPIRED") {
-        toast.error("订单已超时关闭");
-        expiredHandled.current = false;
-        void refetch();
-      } else if (e?.code === "ORDER_STATUS_NOT_ALLOWED") {
-        toast.error(e.message || "当前订单状态不可支付");
-        void refetch();
       } else {
-        toast.error(e?.message || "支付失败，请稍后重试");
+        toast.error(err?.message || "支付失败，请稍后重试");
       }
+      void refetch();
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void queryClient.invalidateQueries({ queryKey: ["cart"] });
     },
   });
 
@@ -76,202 +83,248 @@ export function PayPage() {
     mutationFn: () => orderApi.cancel(orderNo),
     onSuccess: (updated) => {
       queryClient.setQueryData(["order", orderNo], updated);
+      setCancelOpen(false);
+      toast.success("订单已取消，库存已回补");
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
-      setConfirmCancel(false);
-      toast.success("订单已取消");
+      void queryClient.invalidateQueries({ queryKey: ["cart"] });
     },
-    onError: (err) => {
-      const e = err instanceof ApiError ? err : null;
-      toast.error(e?.message || "取消订单失败");
-      setConfirmCancel(false);
+    onError: (e) => {
+      const err = e instanceof ApiError ? e : null;
+      setCancelOpen(false);
+      if (err?.code === "ORDER_ALREADY_PAID") {
+        toast.info("订单已支付，无法取消");
+      } else {
+        toast.error(err?.message || "取消订单失败，请稍后重试");
+      }
       void refetch();
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
   });
 
-  const totalSeconds = useMemo(() => {
-    if (!order) return 1;
-    const exp = new Date(order.expire_at).getTime();
-    const created = new Date(order.created_at).getTime();
-    return Math.max(1, Math.round((exp - created) / 1000));
-  }, [order]);
+  const serverNow = now + skewRef.current;
+  const expireMs = order ? new Date(order.expire_at).getTime() : 0;
+  const remainingSec = order ? Math.max(0, Math.ceil((expireMs - serverNow) / 1000)) : 0;
+  const expired = !!order && remainingSec <= 0;
 
-  if (isLoading) {
-    return (
-      <div className="mx-auto max-w-md px-4 py-8">
-        <Skeleton className="h-80 w-full" />
-      </div>
-    );
-  }
-  if (isError || !order) {
-    const e = error instanceof ApiError ? error : null;
-    if (e?.status === 404) {
+  // 倒计时归零后刷新一次订单状态（后端可能已自动关单）
+  useEffect(() => {
+    if (!order || order.status !== "pending_payment") return;
+    if (expiredRef.current) return;
+    if (remainingSec <= 0) {
+      expiredRef.current = true;
+      void refetch();
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
+    }
+  }, [remainingSec, order, refetch, queryClient]);
+
+  if (isLoading) return <PaySkeleton />;
+
+  if (isError) {
+    const err = error instanceof ApiError ? error : null;
+    if (err?.status === 404 || err?.code === "ORDER_NOT_FOUND") {
       return (
-        <EmptyState
-          title="订单不存在"
-          description="找不到该订单，可能订单号有误"
-          action={
-            <Link to="/orders" className="btn-primary">
-              我的订单
-            </Link>
-          }
-        />
+        <div className="container">
+          <div className="empty" style={{ marginTop: 40 }}>
+            <div className="e-ico">
+              <AlertCircle size={34} />
+            </div>
+            <b>订单不存在</b>
+            <p>可能是订单号有误，或该订单不属于当前账号</p>
+            <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate("/orders")}>
+                返回我的订单
+              </button>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate("/")}>
+                回首页
+              </button>
+            </div>
+          </div>
+        </div>
       );
     }
-    return <ErrorBlock message="订单加载失败，请稍后重试" onRetry={() => void refetch()} />;
-  }
-
-  if (order.status === "paid" || order.status === "shipped" || order.status === "completed") {
-    return <Navigate to={`/pay-result/${orderNo}`} replace />;
-  }
-
-  if (order.status === "cancelled" || order.status === "refunded") {
     return (
-      <div className="mx-auto max-w-md px-4 py-8">
-        <div className="card flex flex-col items-center px-6 py-8 text-center">
-          <XCircle className="h-14 w-14 text-ink-muted" />
-          <h1 className="mt-3 text-xl font-bold">订单已关闭</h1>
-          <p className="mt-1.5 text-sm text-ink-muted">
-            {order.status === "cancelled"
-              ? order.cancel_reason || "订单已取消"
-              : "订单已退款，款项将原路退回"}
-          </p>
-          <div className="mt-4 w-full rounded-xl bg-page px-4 py-3 text-sm">
-            <div className="flex justify-between">
-              <span className="text-ink-muted">订单号</span>
-              <span>{order.order_no}</span>
+      <div className="container" style={{ padding: "28px 0" }}>
+        <ErrorBlock message={err?.message || "订单加载失败，请稍后重试"} onRetry={() => void refetch()} />
+      </div>
+    );
+  }
+
+  if (!order) return null;
+
+  const paid = !!order.paid_at || ["paid", "shipped", "completed", "refunded"].includes(order.status);
+  const displayAmount = paid ? order.paid_amount || order.payable_amount : order.payable_amount;
+  const countdown = countdownText(order.expire_at, serverNow);
+
+  // 已支付 / 已退款：成功态
+  if (paid) {
+    const isRefunded = order.status === "refunded";
+    const hasPresale = order.items.some((it) => it.sale_mode === "presale");
+    return (
+      <div className="container">
+        <div className="pay-wrap">
+          <div className="pay-card pay-success">
+            <div className="ok-ico">
+              <Check size={36} />
             </div>
-            <div className="mt-1.5 flex justify-between">
-              <span className="text-ink-muted">订单金额</span>
-              <span>{formatYuan(order.payable_amount)}</span>
+            <h2>{isRefunded ? "订单已退款" : "支付成功"}</h2>
+            <div className="pay-no">订单号 {order.order_no}</div>
+            <div className="pay-amount">
+              <small>¥</small>
+              {formatYuanNumber(displayAmount)}
             </div>
-          </div>
-          <div className="mt-5 flex w-full gap-2">
-            <Link to={`/orders/${order.order_no}`} className="btn-outline flex-1">
-              订单详情
-            </Link>
-            <Link to="/products" className="btn-primary flex-1">
-              去逛逛
-            </Link>
+            <p style={{ fontSize: 13, color: "var(--ink2)", lineHeight: 1.7 }}>
+              {isRefunded ? "该订单退款已完成。" : "本次为模拟支付，未产生真实资金流转。"}
+              <br />
+              {order.status === "paid"
+                ? `商家将尽快为你备货${hasPresale ? "（预售商品按预计发货时间发货）" : ""}`
+                : ""}
+            </p>
+            <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 20, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => navigate(`/orders/${order.order_no}`)}
+              >
+                查看订单详情
+              </button>
+              <button type="button" className="btn btn-outline" onClick={() => navigate("/products")}>
+                继续逛逛
+              </button>
+            </div>
+            <div className="pay-steps">
+              <span>下单成功</span>
+              <span>→</span>
+              <span>模拟支付完成</span>
+              <span>→</span>
+              <span>{isRefunded ? "已退款" : "等待发货"}</span>
+            </div>
           </div>
         </div>
       </div>
     );
   }
 
-  // pending_payment
-  const expired = remaining <= 0;
-  const progress = expired ? 0 : Math.min(100, Math.max(0, (remaining / totalSeconds) * 100));
-  const urgent = remaining <= 60;
-
-  return (
-    <div className="mx-auto max-w-md px-4 py-6 sm:py-10">
-      <div className="card overflow-hidden">
-        <div className="bg-gradient-to-br from-brand to-[#f48fb1] px-5 py-4 text-white">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              <Clock className="h-4 w-4" />
-              {expired ? "订单已超时" : "请在倒计时内完成支付"}
-            </span>
-            <span className="rounded-full bg-white/20 px-2.5 py-1 text-xs">模拟支付</span>
-          </div>
-          {expired ? (
-            <div className="mt-3 text-2xl font-bold">支付已超时</div>
-          ) : (
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-mono text-4xl font-bold tabular-nums">{formatCountdown(remaining)}</span>
-              <span className="text-xs text-white/80">剩余支付时间</span>
+  // 已取消 / 其他非待支付状态
+  if (order.status !== "pending_payment") {
+    const label = ORDER_STATUS_LABEL[order.status] || order.status;
+    return (
+      <div className="container">
+        <div className="pay-wrap">
+          <div className="pay-card">
+            <div className="pay-ico">
+              <Info size={30} />
             </div>
-          )}
-          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/25">
-            <div
-              className="h-full rounded-full bg-white transition-[width] duration-500"
-              style={{ width: `${progress}%` }}
-            />
+            <h2>{label}</h2>
+            <div className="pay-no">订单号 {order.order_no}</div>
+            <p style={{ fontSize: 13, color: "var(--ink2)", lineHeight: 1.7, margin: "14px 0 18px" }}>
+              当前订单状态为「{label}」，无需重复支付。
+            </p>
+            <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => navigate(`/orders/${order.order_no}`)}
+              >
+                查看订单详情
+              </button>
+              <button type="button" className="btn btn-outline" onClick={() => navigate("/orders")}>
+                返回我的订单
+              </button>
+            </div>
           </div>
         </div>
+      </div>
+    );
+  }
 
-        <div className="px-5 py-5">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ink-muted">订单号</span>
-            <span className="font-medium">{order.order_no}</span>
+  return (
+    <div className="container">
+      <div className="pay-wrap">
+        <div className="steps" aria-label="下单步骤">
+          <span className="step">
+            <i>1</i>购物车
+          </span>
+          <span className="sep" />
+          <span className="step">
+            <i>2</i>确认订单
+          </span>
+          <span className="sep" />
+          <span className="step active">
+            <i>3</i>模拟支付
+          </span>
+        </div>
+        <div className="pay-card">
+          <div className="pay-ico">
+            <Wallet size={30} />
           </div>
-          <div className="mt-4 flex flex-col items-center rounded-2xl bg-page px-4 py-4">
-            <span className="text-xs text-ink-muted">应付金额</span>
-            <PriceText value={order.payable_amount} size="xl" className="mt-1" />
-            <span className="mt-1 text-xs text-ink-muted">
-              {order.items.reduce((s, i) => s + i.quantity, 0)} 件商品 · 含运费 {formatYuan(order.shipping_fee)}
-            </span>
+          <h2>模拟收银台</h2>
+          <div className="pay-no">
+            订单号 {order.order_no} · {expired ? "订单已超时" : "请在倒计时内完成支付"}
           </div>
-
-          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-line px-3.5 py-3">
-            <ShieldCheck className="h-5 w-5 text-success" />
-            <div className="flex-1">
-              <div className="text-sm font-medium">模拟支付（演示环境）</div>
-              <div className="text-xs text-ink-muted">点击确认即视为支付成功，不会产生真实扣款</div>
+          <div className="pay-amount">
+            <small>¥</small>
+            {formatYuanNumber(order.payable_amount)}
+          </div>
+          <div className={clsx("pay-cd")}>
+            <Clock size={14} /> 剩余支付时间 <span>{countdown}</span>
+          </div>
+          <div className="pay-method">
+            <div className="pm-ico">
+              <Wallet size={18} />
             </div>
-            <CheckCircle2 className="h-5 w-5 text-brand" />
+            <div style={{ flex: 1 }}>
+              <b>模拟支付（Mock Pay）</b>
+              <span>演示环境不接入真实支付渠道，点击支付即视为支付成功</span>
+            </div>
+            <span className="tag tag-purple">已选择</span>
           </div>
-
-          {expired ? (
-            <>
-              <div className="mt-4 rounded-xl bg-amber-50 px-3.5 py-3 text-sm leading-6 text-amber-800">
-                订单已超过支付时限，可能已被自动关闭。请刷新状态查看最新结果；若仍显示待支付，请稍后再试。
-              </div>
-              <button
-                type="button"
-                className="btn-primary mt-4 w-full"
-                onClick={() => {
-                  expiredHandled.current = false;
-                  void refetch();
-                }}
-                disabled={isFetching}
-              >
-                {isFetching ? <Spinner className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />}
-                刷新状态
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="btn-primary mt-4 min-h-[48px] w-full text-base"
-                onClick={() => payMutation.mutate()}
-                disabled={payMutation.isPending || isFetching}
-              >
-                {payMutation.isPending && <Spinner className="h-4 w-4" />}
-                确认支付 {formatYuan(order.payable_amount)}
-              </button>
-              <button
-                type="button"
-                className="btn-ghost mt-2 w-full border border-line"
-                onClick={() => setConfirmCancel(true)}
-                disabled={payMutation.isPending || cancelMutation.isPending}
-              >
-                取消订单
-              </button>
-            </>
-          )}
-
-          <div className="mt-4 text-center">
-            <Link to={`/orders/${order.order_no}`} className="text-sm text-accent hover:underline">
-              查看订单详情
-            </Link>
+          <button
+            type="button"
+            className="btn btn-primary btn-lg btn-block"
+            disabled={expired || payMutation.isPending}
+            onClick={() => payMutation.mutate()}
+          >
+            {payMutation.isPending ? <Spinner className="h-5 w-5" /> : null}
+            {expired
+              ? "订单已超时"
+              : payMutation.isPending
+                ? "支付处理中…"
+                : `确认支付 ${formatYuan(order.payable_amount)}`}
+          </button>
+          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm btn-block"
+              onClick={() => navigate(`/orders/${order.order_no}`)}
+            >
+              查看订单
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm btn-block"
+              disabled={cancelMutation.isPending}
+              onClick={() => setCancelOpen(true)}
+            >
+              取消订单
+            </button>
           </div>
-          {urgent && !expired && (
-            <p className="mt-3 text-center text-xs text-warning">支付时间不足 1 分钟，请尽快完成支付</p>
-          )}
+          <p style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.7, marginTop: 12 }}>
+            超过 15 分钟未支付订单将自动关闭，占用库存随即回补。截单前已下单的预售订单不受截单影响。
+          </p>
         </div>
       </div>
 
       <ConfirmDialog
-        open={confirmCancel}
+        open={cancelOpen}
         title="取消订单"
-        description="取消后订单将关闭，占用的库存会立即释放。确定取消吗？"
-        confirmText="确认取消"
+        description="取消后订单将关闭并回补占用库存，确定取消该订单吗？"
+        confirmText="取消订单"
         danger
         loading={cancelMutation.isPending}
-        onCancel={() => setConfirmCancel(false)}
         onConfirm={() => cancelMutation.mutate()}
+        onCancel={() => {
+          if (!cancelMutation.isPending) setCancelOpen(false);
+        }}
       />
     </div>
   );

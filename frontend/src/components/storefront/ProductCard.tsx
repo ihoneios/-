@@ -1,64 +1,98 @@
-import { Link } from "react-router-dom";
-import { Flame, ShoppingBag } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Clock, Heart, Package } from "lucide-react";
 import clsx from "clsx";
 import type { ProductCard as ProductCardType } from "@/types";
-import { FenToYuanRange, formatMonth } from "./format";
 import { ImageWithFallback } from "@/components/ui";
-import { ProductTypeTag, SaleModeBadge } from "./Badges";
+import { useFavoriteToggle } from "@/hooks/useFavorite";
+import { formatYuanNumber } from "@/lib/money";
+import { formatMonth, formatShortDateTime } from "@/lib/time";
 
-export function ProductCard({ product, className }: { product: ProductCardType; className?: string }) {
+/**
+ * 商品卡（S01/S02/S04/S13）：预售/现货、已截单、已售罄、收藏按钮、价格与销量。
+ * 数据字段以 v3.0 契约（ProductCard）为准，不展示后端未返回的库存数。
+ */
+export function ProductCard({
+  product,
+  favorited = false,
+  showFav = true,
+}: {
+  product: ProductCardType;
+  favorited?: boolean;
+  showFav?: boolean;
+}) {
+  const navigate = useNavigate();
+  const { toggle } = useFavoriteToggle();
+  const isPresale = product.sale_mode === "presale";
+  const ended =
+    isPresale &&
+    (product.presale_ended ||
+      (product.presale_end_at ? new Date(product.presale_end_at).getTime() <= Date.now() : false));
+  const soldOut = product.sold_out;
+
   return (
-    <Link
-      to={`/products/${product.id}`}
-      className={clsx(
-        "group flex flex-col overflow-hidden rounded-card bg-white shadow-soft transition hover:-translate-y-0.5 hover:shadow-md",
-        className,
-      )}
+    <article
+      className="pcard"
+      role="link"
+      tabIndex={0}
+      onClick={() => navigate(`/products/${product.id}`)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") navigate(`/products/${product.id}`);
+      }}
+      aria-label={product.title}
     >
-      <div className="relative aspect-square w-full overflow-hidden bg-brand-soft">
-        <ImageWithFallback
-          src={product.cover_url}
-          alt={product.title}
-          className="h-full w-full transition duration-300 group-hover:scale-[1.03]"
-        />
-        <div className="absolute left-2 top-2 flex flex-wrap gap-1">
-          <ProductTypeTag type={product.product_type} className="bg-white/95 shadow-sm backdrop-blur" />
-        </div>
-        <div className="absolute right-2 top-2">
-          <SaleModeBadge mode={product.sale_mode} className="bg-white/95 shadow-sm backdrop-blur" />
-        </div>
-        {product.sold_out && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/45">
-            <span className="rounded-full bg-white/95 px-4 py-1.5 text-sm font-semibold text-ink">已售罄</span>
-          </div>
-        )}
-      </div>
-      <div className="flex flex-1 flex-col p-2.5 sm:p-3">
-        <div className="line-clamp-2 min-h-[2.6em] text-sm font-medium leading-[1.35] text-ink">
-          {product.title}
-        </div>
-        <div className="mt-2 flex flex-wrap items-baseline gap-1.5">
-          <FenToYuanRange min={product.price_min} max={product.price_max} />
-          {product.original_price && product.original_price > product.price_max && (
-            <span className="text-xs text-ink-muted line-through">
-              ¥{(product.original_price / 100).toFixed(2)}
-            </span>
+      <div className="pcard-media">
+        <ImageWithFallback src={product.cover_url} alt={`${product.title} 占位图`} className="h-full w-full" />
+        <div className="pcard-badges">
+          {isPresale ? (
+            <span className="tag tag-presale">预售</span>
+          ) : (
+            <span className="tag tag-stock">现货</span>
           )}
+          {ended && <span className="tag tag-muted">已截单</span>}
+          {soldOut && <span className="tag tag-muted">已售罄</span>}
         </div>
-        {product.sale_mode === "presale" && product.estimated_ship_at && (
-          <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-accent">
-            <ShoppingBag className="h-3 w-3" />
-            预计 {formatMonth(product.estimated_ship_at)}发货
+        {showFav && (
+          <button
+            type="button"
+            className={clsx("fav-btn", favorited && "on")}
+            aria-label={favorited ? "取消收藏" : "收藏"}
+            aria-pressed={favorited}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggle(product.id, !favorited);
+            }}
+          >
+            <Heart size={17} fill={favorited ? "currentColor" : "none"} />
+          </button>
+        )}
+      </div>
+      <div className="pcard-body">
+        <div className="pcard-title">{product.title}</div>
+        <div className="pcard-sub">{product.subtitle || product.category.name}</div>
+        {isPresale ? (
+          <div className="pcard-meta">
+            <Clock size={13} />
+            {ended
+              ? "已截单"
+              : `截单 ${formatShortDateTime(product.presale_end_at)}`}
+            {product.estimated_ship_at ? ` · 预计 ${formatMonth(product.estimated_ship_at)}发货` : ""}
+          </div>
+        ) : (
+          <div className="pcard-meta" style={{ color: "var(--teal)" }}>
+            <Package size={13} /> 现货 · 48 小时内发货
           </div>
         )}
-        <div className="mt-auto flex items-center justify-between pt-2 text-[11px] text-ink-muted">
-          <span className="inline-flex items-center gap-0.5">
-            <Flame className="h-3 w-3" />
-            已售 {product.sales_count}
+        <div className="pcard-foot">
+          <span className="price">
+            <small>¥</small>
+            {formatYuanNumber(product.price_min)}
+            {product.price_max > product.price_min && (
+              <span style={{ fontSize: 11, color: "var(--muted)", fontWeight: 500, marginLeft: 3 }}>起</span>
+            )}
           </span>
-          {product.ip && <span className="max-w-[55%] truncate">{product.ip.name}</span>}
+          <span className="sold">已售 {product.sales_count}</span>
         </div>
       </div>
-    </Link>
+    </article>
   );
 }

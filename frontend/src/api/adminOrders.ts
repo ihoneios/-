@@ -1,5 +1,5 @@
 import { api } from "@/api/http";
-import type { AdminOrderDetail, AdminOrderList, InventoryLogItem, Paginated } from "@/types";
+import type { AdminOrderDetail, AdminOrderList, InventoryLogItem, Paginated } from "@/types/admin";
 
 export interface AdminOrderQuery {
   keyword?: string;

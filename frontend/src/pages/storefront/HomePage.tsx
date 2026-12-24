@@ -1,176 +1,201 @@
-import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Sparkles, Timer } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { ArrowRight, Gift, Package, Sparkles, Star, Tag } from "lucide-react";
 import { catalogApi } from "@/api/catalog";
-import { ErrorBlock, ImageWithFallback, Skeleton } from "@/components/ui";
-import { AnnouncementTicker, BannerCarousel } from "@/components/storefront/BannerCarousel";
+import { BannerCarousel } from "@/components/storefront/BannerCarousel";
 import { ProductCard } from "@/components/storefront/ProductCard";
+import { ErrorBlock, Skeleton } from "@/components/ui";
+import { useFavoriteIds } from "@/hooks/useFavorite";
+import type { CategoryNode } from "@/types";
 
-const CATEGORY_TINTS = [
-  "bg-rose-50 text-rose-500",
-  "bg-violet-50 text-violet-500",
-  "bg-sky-50 text-sky-500",
-  "bg-amber-50 text-amber-600",
-  "bg-emerald-50 text-emerald-600",
-  "bg-pink-50 text-pink-500",
-  "bg-indigo-50 text-indigo-500",
-  "bg-orange-50 text-orange-500",
+const CAT_STYLE = [
+  { desc: "同人志 · 画集 · 设定集", bg: "#EEF2FF", fg: "#4F46E5" },
+  { desc: "吧唧 · 亚克力挂件", bg: "#FFF0F6", fg: "#DB2777" },
+  { desc: "色纸 · 亚克力立牌", bg: "#ECFEFF", fg: "#0891B2" },
+  { desc: "毛绒挂件 · 玩偶", bg: "#FFF7ED", fg: "#EA580C" },
+  { desc: "文件夹 · 贴纸 · 文具", bg: "#FEFCE8", fg: "#A16207" },
 ];
+const CAT_ICONS = [Package, Star, Sparkles, Gift, Tag];
 
-function HomeSkeleton() {
+function categoryDesc(cat: CategoryNode, idx: number): string {
+  if (cat.children && cat.children.length > 0) {
+    return cat.children
+      .slice(0, 3)
+      .map((c) => c.name)
+      .join(" · ");
+  }
+  return CAT_STYLE[idx % CAT_STYLE.length].desc;
+}
+
+function GridSkeleton({ count = 4 }: { count?: number }) {
   return (
-    <div className="mx-auto max-w-[1200px] space-y-5 px-4 py-4">
-      <Skeleton className="aspect-[21/9] w-full sm:aspect-[3/1]" />
-      <Skeleton className="h-10 w-full rounded-full" />
-      <div className="grid grid-cols-4 gap-3">
-        {Array.from({ length: 8 }).map((_, i) => (
-          <Skeleton key={i} className="h-20" />
-        ))}
-      </div>
-      <Skeleton className="h-6 w-28" />
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {Array.from({ length: 10 }).map((_, i) => (
-          <div key={i} className="space-y-2">
-            <Skeleton className="aspect-square w-full" />
-            <Skeleton className="h-4 w-4/5" />
-            <Skeleton className="h-4 w-2/5" />
+    <div className="product-grid">
+      {Array.from({ length: count }).map((_, i) => (
+        <div className="pcard" key={i}>
+          <div className="pcard-media">
+            <Skeleton className="h-full w-full" />
           </div>
-        ))}
-      </div>
+          <div className="pcard-body">
+            <Skeleton className="mb-2 h-4 w-3/4" />
+            <Skeleton className="mb-3 h-3 w-1/2" />
+            <Skeleton className="h-5 w-1/3" />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
 
 export function HomePage() {
+  const navigate = useNavigate();
+  const favIds = useFavoriteIds();
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["home"],
     queryFn: catalogApi.home,
     staleTime: 60_000,
   });
 
-  if (isLoading) return <HomeSkeleton />;
-  if (isError || !data) {
-    return <ErrorBlock message="首页加载失败，请检查网络后重试" onRetry={() => void refetch()} />;
+  if (isError) {
+    return (
+      <div className="container" style={{ padding: "28px 0" }}>
+        <ErrorBlock message="首页数据加载失败，请稍后重试" onRetry={() => void refetch()} />
+      </div>
+    );
   }
 
-  const topCategories = data.categories.slice(0, 7);
-  const hasCategories = data.categories.length > 0;
+  if (isLoading || !data) {
+    return (
+      <div className="container" style={{ paddingTop: 18 }}>
+        <Skeleton className="mb-[26px] h-[220px] w-full rounded-[24px] sm:h-[300px] lg:h-[360px]" />
+        <GridSkeleton count={4} />
+        <div style={{ height: 28 }} />
+        <GridSkeleton count={4} />
+      </div>
+    );
+  }
+
+  const categories = data.categories.slice(0, 5);
+  const newest = data.new_products.slice(0, 8);
+  const hot = data.hot_products.slice(0, 4);
+  const presales = data.presale_products.slice(0, 4);
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-6 px-4 py-4 sm:px-6 sm:py-6">
-      {data.banners.length > 0 && <BannerCarousel banners={data.banners} />}
-      {data.announcements.length > 0 && <AnnouncementTicker announcements={data.announcements} />}
+    <div className="container">
+      <BannerCarousel banners={data.banners} />
 
-      {hasCategories && (
-        <section>
-          <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-8 sm:gap-3">
-            {topCategories.map((cat, idx) => (
-              <Link
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <h2>
+              <span className="dot" />
+              周边分类
+            </h2>
+            <div className="sub">{categories.length} 个一级分类，点击直达对应商品</div>
+          </div>
+        </div>
+        <div className="cat-row">
+          {categories.map((cat, idx) => {
+            const style = CAT_STYLE[idx % CAT_STYLE.length];
+            const Icon = CAT_ICONS[idx % CAT_ICONS.length];
+            return (
+              <button
                 key={cat.id}
-                to={`/products?category_id=${cat.id}`}
-                className="flex flex-col items-center gap-1.5 rounded-2xl bg-white px-1 py-3 shadow-soft transition hover:-translate-y-0.5"
+                type="button"
+                className="cat-card"
+                onClick={() => navigate(`/products?category=${cat.id}`)}
+                aria-label={cat.name}
               >
-                <span
-                  className={`flex h-10 w-10 items-center justify-center rounded-full text-base font-bold ${CATEGORY_TINTS[idx % CATEGORY_TINTS.length]}`}
-                >
-                  {cat.name.slice(0, 1)}
+                <span className="cat-ico" style={{ background: style.bg, color: style.fg }}>
+                  <Icon size={24} />
                 </span>
-                <span className="line-clamp-2 text-center text-xs leading-4 text-ink">{cat.name}</span>
-              </Link>
-            ))}
-            {data.categories.length > topCategories.length && (
-              <Link
-                to="/products"
-                className="flex flex-col items-center gap-1.5 rounded-2xl bg-white px-1 py-3 shadow-soft transition hover:-translate-y-0.5"
-              >
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-soft text-brand">
-                  <ArrowRight className="h-4 w-4" />
-                </span>
-                <span className="text-center text-xs leading-4 text-ink">全部分类</span>
-              </Link>
-            )}
-          </div>
-        </section>
-      )}
+                <b>{cat.name}</b>
+                <span>{categoryDesc(cat, idx)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
-      {data.ips.length > 0 && (
-        <section className="scrollbar-hide -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
-          {data.ips.map((ip) => (
-            <Link
-              key={ip.id}
-              to={`/products?ip_id=${ip.id}`}
-              className="flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-1.5 text-sm shadow-soft transition hover:border-brand hover:text-brand"
-            >
-              {ip.cover_url && (
-                <ImageWithFallback src={ip.cover_url} alt={ip.name} className="h-5 w-5 rounded-full" />
-              )}
-              {ip.name}
-            </Link>
-          ))}
-          <Link
-            to="/products"
-            className="flex shrink-0 items-center rounded-full bg-brand-soft px-3.5 py-1.5 text-sm font-medium text-brand"
-          >
-            全部 IP
-          </Link>
-        </section>
-      )}
-
-      {data.featured_products.length > 0 && (
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-1.5 text-lg font-bold">
-              <Sparkles className="h-5 w-5 text-brand" />
-              编辑推荐
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <h2>
+              <span className="dot" />
+              新品推荐
             </h2>
-            <Link to="/products" className="flex items-center gap-0.5 text-sm text-ink-muted hover:text-brand">
-              查看全部
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+            <div className="sub">最近上架的虚构示例周边</div>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {data.featured_products.map((p) => (
-              <ProductCard key={p.id} product={p} />
+          <button type="button" className="link-more" onClick={() => navigate("/products?sort=latest")}>
+            查看全部 <ArrowRight size={14} />
+          </button>
+        </div>
+        {newest.length > 0 ? (
+          <div className="product-grid">
+            {newest.map((p) => (
+              <ProductCard key={p.id} product={p} favorited={favIds.has(p.id)} />
             ))}
           </div>
-        </section>
-      )}
-
-      {data.presale_products.length > 0 && (
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-1.5 text-lg font-bold">
-              <Timer className="h-5 w-5 text-accent" />
-              预售中
-            </h2>
-            <Link
-              to="/products?sale_mode=presale"
-              className="flex items-center gap-0.5 text-sm text-ink-muted hover:text-brand"
-            >
-              查看全部
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {data.presale_products.map((p) => (
-              <ProductCard key={p.id} product={p} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {data.banners.length === 0 &&
-        data.featured_products.length === 0 &&
-        data.presale_products.length === 0 && (
-          <div className="card flex flex-col items-center gap-3 px-6 py-16 text-center">
-            <div className="text-5xl">✧</div>
-            <div className="text-base font-semibold">小店正在备货中</div>
-            <p className="text-sm text-ink-muted">很快就有新商品上架，先去公告区看看吧。</p>
-            <Link to="/announcements" className="btn-primary">
-              查看公告
-            </Link>
+        ) : (
+          <div className="empty">
+            <b>暂无新品</b>
+            <p>稍后再来看看吧</p>
           </div>
         )}
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <h2>
+              <span className="dot" />
+              热销商品
+            </h2>
+            <div className="sub">按累计销量排序</div>
+          </div>
+          <button type="button" className="link-more" onClick={() => navigate("/products?sort=sales")}>
+            查看全部 <ArrowRight size={14} />
+          </button>
+        </div>
+        {hot.length > 0 ? (
+          <div className="product-grid">
+            {hot.map((p) => (
+              <ProductCard key={p.id} product={p} favorited={favIds.has(p.id)} />
+            ))}
+          </div>
+        ) : (
+          <div className="empty">
+            <b>暂无热销商品</b>
+            <p>去周边商城看看吧</p>
+          </div>
+        )}
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <div>
+            <h2>
+              <span className="dot" />
+              预售商品
+            </h2>
+            <div className="sub">截单前可下单，发货时间提前公示</div>
+          </div>
+          <button type="button" className="link-more" onClick={() => navigate("/presale")}>
+            查看全部预售 <ArrowRight size={14} />
+          </button>
+        </div>
+        {presales.length > 0 ? (
+          <div className="product-grid">
+            {presales.map((p) => (
+              <ProductCard key={p.id} product={p} favorited={favIds.has(p.id)} />
+            ))}
+          </div>
+        ) : (
+          <div className="empty">
+            <b>暂无预售商品</b>
+            <p>可以先看看现货周边</p>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

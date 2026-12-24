@@ -75,3 +75,24 @@ export function localDateEndIso(dateStr: string): string | null {
   const d = new Date(`${dateStr}T23:59:59`);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
+
+/** ISO 时间 → MM-DD HH:mm（列表/卡片短格式） */
+export function formatShortDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** 倒计时文本：超过 1 天显示「N 天 HH:MM:SS」，否则 HH:MM:SS；已过期返回 00:00:00 */
+export function countdownText(until: string | null | undefined, nowMs: number = Date.now()): string {
+  if (!until) return "00:00:00";
+  const diff = new Date(until).getTime() - nowMs;
+  if (!Number.isFinite(diff) || diff <= 0) return "00:00:00";
+  const s = Math.floor(diff / 1000);
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return d > 0 ? `${d} 天 ${pad2(h)}:${pad2(m)}:${pad2(sec)}` : `${pad2(h)}:${pad2(m)}:${pad2(sec)}`;
+}

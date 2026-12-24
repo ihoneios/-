@@ -31,7 +31,7 @@ import { AdminCard, PageHeader } from "@/components/admin/AdminUI";
 import { ErrorBlock, Skeleton } from "@/components/ui";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_STYLE } from "@/lib/constants";
 import { formatYuan } from "@/lib/money";
-import type { DashboardOverview, OrderStatus } from "@/types";
+import type { DashboardOverview, OrderStatus } from "@/types/admin";
 
 type RangeKey = "today" | "7d" | "30d";
 const RANGES: { key: RangeKey; label: string }[] = [

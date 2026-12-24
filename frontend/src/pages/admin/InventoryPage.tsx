@@ -7,7 +7,7 @@ import { ErrorBlock, Pagination, Skeleton } from "@/components/ui";
 import { PageHeader, TableEmpty, TableWrap, Td, Th } from "@/components/admin/AdminUI";
 import { ADMIN_PAGE_SIZE, INVENTORY_TYPE_LABEL, INVENTORY_TYPE_STYLE } from "@/lib/constants";
 import { formatDateTime, localDateEndIso, localDateStartIso } from "@/lib/time";
-import type { InventoryLogType } from "@/types";
+import type { InventoryLogType } from "@/types/admin";
 
 interface Filters {
   skuId: string;

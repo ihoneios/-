@@ -23,7 +23,7 @@ import {
 import { formatPriceRange } from "@/lib/money";
 import { formatDateTime } from "@/lib/time";
 import { toast, useToastStore } from "@/stores/toast";
-import type { AdminProductListItem } from "@/types";
+import type { AdminProductListItem } from "@/types/admin";
 
 type PendingAction = { product: AdminProductListItem; action: "on_sale" | "off_sale" | "delete" };
 

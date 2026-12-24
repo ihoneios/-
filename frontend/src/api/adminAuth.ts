@@ -1,5 +1,5 @@
 import { api } from "@/api/http";
-import type { AdminTokenPair, AdminUser } from "@/types";
+import type { AdminTokenPair, AdminUser } from "@/types/admin";
 
 export const adminAuthApi = {
   login: (payload: { username: string; password: string }) =>

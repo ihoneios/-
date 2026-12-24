@@ -6,7 +6,7 @@ import { adminCatalogApi } from "@/api/adminCatalog";
 import { ConfirmDialog, ErrorBlock, Field, Modal, Skeleton, Spinner, Switch } from "@/components/ui";
 import { PageHeader, TableEmpty, TableWrap, Td, Th, ToggleButton } from "@/components/admin/AdminUI";
 import { toast } from "@/stores/toast";
-import type { CategoryAdmin } from "@/types";
+import type { CategoryAdmin } from "@/types/admin";
 
 interface FormState {
   id: number | null;

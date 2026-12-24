@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { registerAuthProvider } from "@/api/http";
-import type { AdminTokenPair, AdminUser } from "@/types";
+import type { AdminTokenPair, AdminUser } from "@/types/admin";
 
 const STORAGE_KEY = "acg_admin_auth";
 

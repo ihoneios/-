@@ -11,7 +11,7 @@ import { formatDateTime } from "@/lib/time";
 import { ROLE_LABEL } from "@/lib/constants";
 import { useAdminAuthStore } from "@/stores/adminAuth";
 import { toast } from "@/stores/toast";
-import type { AdminAccount, AdminRole, UserStatus } from "@/types";
+import type { AdminAccount, AdminRole, UserStatus } from "@/types/admin";
 
 interface AccountForm {
   username: string;

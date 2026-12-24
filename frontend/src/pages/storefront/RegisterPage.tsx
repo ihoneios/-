@@ -1,86 +1,93 @@
-import { useMemo, useState } from "react";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Eye, EyeOff, X } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import clsx from "clsx";
 import { ApiError } from "@/api/http";
 import { authApi } from "@/api/auth";
-import { Field, Spinner } from "@/components/ui";
+import { Spinner } from "@/components/ui";
 import { mergeGuestCart } from "@/lib/afterLogin";
 import { checkPassword, EMAIL_RE, fieldErrorsFromDetails, safeRedirect } from "@/lib/validation";
 import { useAuthStore } from "@/stores/auth";
 import { toast } from "@/stores/toast";
 
-export function RegisterPage() {
-  const [sp] = useSearchParams();
-  const redirect = safeRedirect(sp.get("redirect"), "/");
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const user = useAuthStore((s) => s.user);
-  const setAuth = useAuthStore((s) => s.setAuth);
+interface Errors {
+  nickname?: string;
+  email?: string;
+  password?: string;
+  password2?: string;
+}
 
-  const [email, setEmail] = useState("");
+export function RegisterPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const setAuth = useAuthStore((s) => s.setAuth);
+  const redirect = safeRedirect(searchParams.get("redirect"), "/account");
+
   const [nickname, setNickname] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [showPwd, setShowPwd] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [duplicateEmail, setDuplicateEmail] = useState(false);
+  const [password2, setPassword2] = useState("");
+  const [errors, setErrors] = useState<Errors>({});
   const [loading, setLoading] = useState(false);
 
-  const pwdChecks = useMemo(
-    () => [
-      { label: "8–32 位字符", ok: password.length >= 8 && password.length <= 32 },
-      { label: "同时包含字母和数字", ok: /[A-Za-z]/.test(password) && /\d/.test(password) },
-    ],
-    [password],
-  );
+  const switchToLogin = () => {
+    const raw = searchParams.get("redirect");
+    navigate(`/login${raw ? `?redirect=${encodeURIComponent(raw)}` : ""}`);
+  };
 
-  if (user) return <Navigate to={redirect} replace />;
+  const validate = (): boolean => {
+    const e: Errors = {};
+    const nick = nickname.trim();
+    if (nick.length > 30) e.nickname = "昵称最长 30 字";
+    const em = email.trim().toLowerCase();
+    if (!em) e.email = "请输入邮箱地址";
+    else if (!EMAIL_RE.test(em)) e.email = "请输入合法的邮箱地址";
+    if (!password) e.password = "请输入密码";
+    else {
+      const pwdErr = checkPassword(password);
+      if (pwdErr) e.password = pwdErr;
+    }
+    if (!password2) e.password2 = "请再次输入密码";
+    else if (password2 !== password) e.password2 = "两次输入的密码不一致";
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  };
 
-  const redirectQuery = sp.get("redirect") ? `?redirect=${encodeURIComponent(redirect)}` : "";
-  const pwdError = checkPassword(password);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (ev: FormEvent) => {
+    ev.preventDefault();
     if (loading) return;
-    const fe: Record<string, string> = {};
-    if (!email.trim()) fe.email = "请输入邮箱";
-    else if (!EMAIL_RE.test(email.trim())) fe.email = "邮箱格式不正确";
-    if (nickname.trim().length > 30) fe.nickname = "昵称最多 30 个字符";
-    if (!password) fe.password = "请设置密码";
-    else if (pwdError) fe.password = pwdError;
-    if (!confirm) fe.confirm = "请再次输入密码";
-    else if (confirm !== password) fe.confirm = "两次输入的密码不一致";
-    setErrors(fe);
-    setFormError(null);
-    setDuplicateEmail(false);
-    if (Object.keys(fe).length > 0) return;
+    if (!validate()) return;
     setLoading(true);
     try {
+      const nick = nickname.trim();
       const pair = await authApi.register({
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
         password,
-        nickname: nickname.trim() || undefined,
+        ...(nick ? { nickname: nick } : {}),
       });
       setAuth(pair);
-      toast.success("注册成功，已自动登录");
+      toast.success(`注册成功，欢迎 ${pair.user.nickname}`);
       await mergeGuestCart(queryClient);
+      void queryClient.invalidateQueries({ queryKey: ["cart"] });
+      void queryClient.invalidateQueries({ queryKey: ["favorites"] });
+      void queryClient.invalidateQueries({ queryKey: ["favorite-ids"] });
       navigate(redirect, { replace: true });
-    } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.code === "EMAIL_ALREADY_REGISTERED") {
-          setFormError("该邮箱已注册，请直接登录");
-          setDuplicateEmail(true);
-        } else if (err.code === "RATE_LIMITED") {
-          setFormError("尝试次数过多，请 10 分钟后再试");
-        } else {
-          const details = fieldErrorsFromDetails(err.details);
-          if (Object.keys(details).length > 0) setErrors(details);
-          else setFormError(err.message);
-        }
+    } catch (e) {
+      const err = e instanceof ApiError ? e : null;
+      if (err?.code === "EMAIL_ALREADY_REGISTERED") {
+        setErrors({ email: "该邮箱已注册，请直接登录" });
+      } else if (err?.code === "VALIDATION_ERROR") {
+        const fe = fieldErrorsFromDetails(err.details);
+        setErrors({
+          nickname: fe.nickname,
+          email: fe.email,
+          password: fe.password ?? fe.new_password,
+        });
+      } else if (err?.code === "RATE_LIMITED") {
+        toast.error(err.message || "操作过于频繁，请稍后再试");
       } else {
-        setFormError("注册失败，请稍后重试");
+        toast.error(err?.message || "注册失败，请稍后重试");
       }
     } finally {
       setLoading(false);
@@ -88,96 +95,127 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="mx-auto flex max-w-md flex-col px-4 py-8 sm:py-12">
-      <div className="mb-5 text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-brand to-accent text-xl font-bold text-white">
-          次
-        </div>
-        <h1 className="mt-3 text-xl font-bold">创建账号</h1>
-        <p className="mt-1 text-sm text-ink-muted">注册后即可同步购物车并下单</p>
-      </div>
-
-      <form onSubmit={submit} className="card space-y-4 p-5" noValidate>
-        {formError && (
-          <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700" role="alert">
-            {formError}
-            {duplicateEmail && (
-              <Link to={`/login${redirectQuery}`} className="ml-2 font-semibold underline">
-                去登录
-              </Link>
-            )}
-          </div>
-        )}
-        <Field label="邮箱" required error={errors.email}>
-          <input
-            className="input"
-            type="email"
-            autoComplete="email"
-            placeholder="you@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </Field>
-        <Field label="昵称" error={errors.nickname} hint="选填，默认取邮箱 @ 前部分；最多 30 个字符">
-          <input
-            className="input"
-            placeholder="怎么称呼你"
-            maxLength={30}
-            value={nickname}
-            onChange={(e) => setNickname(e.target.value)}
-          />
-        </Field>
-        <Field label="密码" required error={errors.password}>
-          <div className="relative">
-            <input
-              className="input pr-10"
-              type={showPwd ? "text" : "password"}
-              autoComplete="new-password"
-              placeholder="请设置密码"
-              maxLength={32}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            <button
-              type="button"
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-ink-muted hover:bg-page"
-              onClick={() => setShowPwd((v) => !v)}
-              aria-label={showPwd ? "隐藏密码" : "显示密码"}
+    <div className="sf sf-auth">
+      <div className="auth-wrap">
+        <div className="auth-art">
+          <div className="shape s1" />
+          <div className="shape s2" />
+          <div className="shape s3" />
+          <div className="logo" style={{ color: "#fff" }}>
+            <span
+              className="logo-mark"
+              style={{ background: "rgba(255,255,255,.22)", boxShadow: "none" }}
             >
-              {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              次
+            </span>
+            次元小铺
+          </div>
+          <div className="quote">
+            <h2>
+              把喜欢的周边
+              <br />
+              一件件带回家
+            </h2>
+            <p>现货直达、预售透明。登录后可同步购物车、收藏喜欢的商品，并随时查看订单与物流。</p>
+          </div>
+          <div className="chips">
+            <span>5 个一级分类</span>
+            <span>全款预售</span>
+            <span>模拟支付</span>
+            <span>占位图演示</span>
+          </div>
+        </div>
+
+        <div className="auth-card">
+          <h1>创建新账号</h1>
+          <div className="lead">注册后自动登录，本地游客购物车将自动合并</div>
+
+          <form onSubmit={(e) => void submit(e)} noValidate>
+            <div className={clsx("form-row", errors.nickname && "has-err")}>
+              <label htmlFor="regNick">昵称（选填）</label>
+              <input
+                className={clsx("ipt", errors.nickname && "err")}
+                id="regNick"
+                maxLength={30}
+                placeholder="默认取邮箱 @ 前部分，最长 30 字"
+                autoComplete="nickname"
+                value={nickname}
+                onChange={(e) => {
+                  setNickname(e.target.value);
+                  if (errors.nickname) setErrors((prev) => ({ ...prev, nickname: undefined }));
+                }}
+              />
+              <div className="err-msg">{errors.nickname}</div>
+            </div>
+
+            <div className={clsx("form-row", errors.email && "has-err")}>
+              <label htmlFor="regEmail">邮箱</label>
+              <input
+                className={clsx("ipt", errors.email && "err")}
+                id="regEmail"
+                type="email"
+                placeholder="name@example.com"
+                autoComplete="email"
+                maxLength={254}
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
+                }}
+              />
+              <div className="err-msg">{errors.email}</div>
+            </div>
+
+            <div className={clsx("form-row", errors.password && "has-err")}>
+              <label htmlFor="regPwd">密码</label>
+              <input
+                className={clsx("ipt", errors.password && "err")}
+                id="regPwd"
+                type="password"
+                placeholder="8–32 位，需同时包含字母和数字"
+                autoComplete="new-password"
+                maxLength={64}
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
+                }}
+              />
+              <div className="err-msg">{errors.password}</div>
+            </div>
+
+            <div className={clsx("form-row", errors.password2 && "has-err")}>
+              <label htmlFor="regPwd2">确认密码</label>
+              <input
+                className={clsx("ipt", errors.password2 && "err")}
+                id="regPwd2"
+                type="password"
+                placeholder="再次输入密码"
+                autoComplete="new-password"
+                maxLength={64}
+                value={password2}
+                onChange={(e) => {
+                  setPassword2(e.target.value);
+                  if (errors.password2) setErrors((prev) => ({ ...prev, password2: undefined }));
+                }}
+              />
+              <div className="err-msg">{errors.password2}</div>
+            </div>
+
+            <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={loading}>
+              {loading ? <Spinner className="h-5 w-5" /> : null}
+              {loading ? "注册中…" : "注册并登录"}
+            </button>
+          </form>
+
+          <div className="auth-switch">
+            已有账号？
+            <button type="button" onClick={switchToLogin}>
+              去登录
             </button>
           </div>
-          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
-            {pwdChecks.map((c) => (
-              <span key={c.label} className={`inline-flex items-center gap-1 text-xs ${c.ok ? "text-success" : "text-ink-muted"}`}>
-                {c.ok ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
-                {c.label}
-              </span>
-            ))}
-          </div>
-        </Field>
-        <Field label="确认密码" required error={errors.confirm}>
-          <input
-            className="input"
-            type={showPwd ? "text" : "password"}
-            autoComplete="new-password"
-            placeholder="再次输入密码"
-            maxLength={32}
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-          />
-        </Field>
-        <button type="submit" className="btn-primary min-h-[46px] w-full text-base" disabled={loading}>
-          {loading && <Spinner className="h-4 w-4" />}
-          注册并登录
-        </button>
-        <div className="text-center text-sm text-ink-muted">
-          已有账号？
-          <Link to={`/login${redirectQuery}`} className="ml-1 font-medium text-brand hover:underline">
-            去登录
-          </Link>
         </div>
-      </form>
+      </div>
     </div>
   );
 }
