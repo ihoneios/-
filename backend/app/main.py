@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -9,19 +11,54 @@ from fastapi.staticfiles import StaticFiles
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
-from app.db.session import engine
+from app.db.session import SessionLocal, engine
+from app.services.order_service import close_expired_orders
 
 API_VERSION = "3.0.0"
+logger = logging.getLogger("acg_mall")
+
+
+def _close_expired_once() -> int:
+    """在线程池中执行一次超时关单扫描（每笔订单独立事务）。"""
+    db = SessionLocal()
+    try:
+        return close_expired_orders(db)
+    finally:
+        db.close()
+
+
+async def _order_closer_loop() -> None:
+    """定时扫描超时未支付订单；单轮异常只记日志，不终止任务。"""
+    interval = max(1, settings.order_closer_interval_seconds)
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            closed = await asyncio.to_thread(_close_expired_once)
+            if closed:
+                logger.info("超时关单：自动关闭 %d 笔订单并回补库存", closed)
+        except Exception:  # pragma: no cover - 后台任务不因单轮失败退出
+            logger.exception("超时关单扫描失败")
 
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
-    """应用级资源启停。
+    """应用级资源启停：按需启动超时关单后台任务。
 
-    阶段一骨架只保留占位；未支付订单超时关闭的后台扫描任务在阶段四（交易链路）接入，
-    届时在此启动 / 取消 asyncio 任务（对应 settings.order_closer_enabled）。
+    测试环境（ENV=test）不启动后台线程，避免扫描与 per-case 重建测试库竞争；
+    测试用例直接调用 order_service.close_expired_orders(db) 验证逻辑。
     """
-    yield
+    task: asyncio.Task | None = None
+    if settings.order_closer_enabled and settings.env != "test":
+        task = asyncio.create_task(_order_closer_loop())
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 def create_app() -> FastAPI:

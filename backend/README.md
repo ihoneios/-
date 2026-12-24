@@ -1,7 +1,7 @@
 # 次元小铺（acg-mall）后端 · 本地运行说明
 
 > 数据库口径：**v3.0**（《动漫周边商城数据库设计文档》+ `docs/sql/schema_sqlite.sql`）。
-> 阶段一～阶段三（数据库骨架、鉴权、商品/分类/上传/内容/收藏）已完成，交易接口在阶段四补齐，路由表见 `app/api/router.py`。
+> 阶段一～阶段四（数据库骨架、鉴权、商品/分类/上传/内容/收藏、交易主链路与后台看板）已完成，全部业务接口冻结（69 个 OpenAPI path），路由表见 `app/api/router.py`。
 
 ## 1. 环境准备（在 `backend/` 目录）
 
@@ -74,10 +74,17 @@ alembic current          # 当前版本，应为 3f8c1d2a9b47
 - 上传 `POST /admin/uploads/images`：Pillow 按文件头识别 JPEG/PNG/WEBP、≤5 MB、≤4000 万像素，落盘 `UPLOAD_DIR/YYYYMM/<uuid>.<ext>`，静态挂载 `/uploads`。
 - 所有后台写操作（分类 / 商品 / 库存 / 轮播 / 公告 / 设置）在同一事务内写 `admin_audit_logs`。
 
+### 交易 / 后台看板（阶段四已冻结）
+
+- 前台：`/cart`（U17–U22，含游客合并与失效项清理）、`/addresses`（U23–U27）、`/orders`（U28–U35，含 `/preview`、模拟支付、取消、确认收货、退款申请）。
+- 后台：`/admin/orders`（A29–A36，含发货 / 退款审核 / 关闭 / 完成 / 备注）、`/admin/inventory-logs`（A37）、`/admin/customers`（A38–A40，仅 `role='user'`）、`/admin/dashboard/overview`（A05，含 `product_count / order_count`）。
+- 下单按 `(user_id, client_token)` 幂等、条件扣库存防超卖、`stock_deducted=1 AND restocked=0` 保证回补只一次；库存变动同事务写 `inventory_logs` 并重算 `products.stock_total`；四条对账 SQL 返回空集。
+- 超时关单：`main.py` lifespan 每 60 秒扫描一次（可用 `ORDER_CLOSER_ENABLED` / `ORDER_CLOSER_INTERVAL_SECONDS` 调整；`ENV=test` 时不启动），支付 / 取消 / 下单 / 后台列表入口亦有兜底。
+
 ## 5. 测试
 
 ```bash
-.venv/Scripts/python.exe -m pytest          # 阶段三：57 passed（结构 4 + 种子 7 + Alembic 1 + 健康检查 4 + 鉴权 23 + 商品分类/内容/上传/收藏 18）
+.venv/Scripts/python.exe -m pytest          # 阶段四：75 passed（结构 4 + 种子 7 + Alembic 1 + 健康检查 4 + 鉴权 23 + 商品分类/内容/上传/收藏 18 + 交易 18）
 .venv/Scripts/python.exe docs/sql/verify_sqlite.py   # 在项目根目录跑：139/139
 ```
 
@@ -90,15 +97,16 @@ alembic current          # 当前版本，应为 3f8c1d2a9b47
 ```
 backend/
 ├── app/
-│   ├── api/router.py      # v3.0 路由汇总（阶段二～三已挂载，阶段四继续补交易）
+│   ├── api/router.py      # v3.0 路由汇总（阶段二～四全部挂载）
 │   ├── core/              # config / errors / security / rate_limit / timeutil / deps / defaults
 │   ├── db/                # base（命名约定 + NOW_SQL）/ session（SQLite PRAGMA）/ types（IdType/JSONType/UTCDateTime/BoolType）
 │   ├── models/            # 17 表 ORM，与 DDL 逐项等价
-│   ├── schemas/           # common / auth / admin_ops / catalog / content
+│   ├── schemas/           # common / auth / admin_ops / catalog / content / trade / admin_trade
 │   └── services/          # audit / auth / admin_account / taxonomy / product / catalog / favorite /
-│                          # settings / upload / admin_content（阶段四补 cart / address / order）
+│                          # settings / upload / admin_content / pricing / cart / address / order /
+│                          # admin_order / customer / dashboard
 ├── alembic/versions/      # 仅 3f8c1d2a9b47（v3.0 基线）
 ├── legacy_v2/             # v2.0 旧实现归档（只读参考，禁止导入）
 ├── scripts/seed.py        # v3.0 幂等种子
-└── tests/                 # 基座 + 结构/种子/Alembic/健康检查/鉴权/商品分类/内容/上传/收藏
+└── tests/                 # 基座 + 结构/种子/Alembic/健康检查/鉴权/商品分类/内容/上传/收藏/交易
 ```
