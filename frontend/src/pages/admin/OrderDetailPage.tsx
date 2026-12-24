@@ -1,304 +1,248 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
-import clsx from "clsx";
-import { AlertTriangle, ArrowLeft, Check, Package, RotateCcw, Truck, User, X } from "lucide-react";
-import { ApiError } from "@/api/http";
-import { adminOrderApi } from "@/api/adminOrders";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  ConfirmDialog,
-  CopyButton,
-  ErrorBlock,
-  Field,
-  ImageWithFallback,
+  Alert,
+  App as AntdApp,
+  Button,
+  Card,
+  Checkbox,
+  Input,
   Modal,
+  Radio,
+  Select,
   Skeleton,
-  Spinner,
-  Switch,
-} from "@/components/ui";
-import { AdminCard } from "@/components/admin/AdminUI";
+  Steps,
+  Table,
+  Tag,
+  type TableProps,
+} from "antd";
 import {
-  ORDER_STATUS_LABEL,
-  ORDER_STATUS_STYLE,
-  PRODUCT_TYPE_LABEL,
-  REFUND_STATUS_LABEL,
-  REFUND_STATUS_STYLE,
-} from "@/lib/constants";
-import { formatYuan } from "@/lib/money";
+  ArrowLeftOutlined,
+  AuditOutlined,
+  CheckCircleOutlined,
+  InboxOutlined,
+  SendOutlined,
+  StopOutlined,
+} from "@ant-design/icons";
+import { ApiError } from "@/api/http";
+import { adminOpsApi } from "@/api/adminOps";
+import { adminOrderApi } from "@/api/adminOrders";
+import { adminMsg } from "@/app/admin";
+import {
+  AdminPageHead,
+  AdminThumb,
+  OrderStatusTag,
+  RefundTag,
+  errorText,
+  validationErrors,
+} from "@/components/admin/AdminShared";
+import { PRODUCT_TYPE_LABEL } from "@/lib/constants";
+import { formatYuan, formatYuanShort } from "@/lib/money";
 import { formatDate, formatDateTime, formatDateTimeSec } from "@/lib/time";
 import { TRACKING_NO_RE } from "@/lib/validation";
-import { toast } from "@/stores/toast";
-import type { AdminOrderDetail, OrderStatus } from "@/types/admin";
+import type { AdminOrderDetail, OrderItem } from "@/types";
 
-const PAYMENT_METHOD_LABEL: Record<string, string> = {
-  mock: "模拟支付",
-  wechat: "微信支付",
-  wechat_pay: "微信支付",
-  alipay: "支付宝",
-  balance: "余额支付",
-};
+const SHIP_COMPANIES = ["中通快递", "圆通速递", "申通快递", "韵达快递", "顺丰速运", "邮政EMS"];
 
-function methodLabel(method: string | null | undefined): string {
+function payMethodLabel(method: string | null | undefined): string {
   if (!method) return "—";
-  return PAYMENT_METHOD_LABEL[method] ?? method;
+  if (method === "mock") return "模拟支付（Mock）";
+  return method;
 }
 
-const PAYMENT_STATUS_LABEL: Record<string, string> = {
-  pending: "待支付",
-  paid: "已支付",
-  success: "支付成功",
-  closed: "已关闭",
-  failed: "支付失败",
-  refunded: "已退款",
-};
-
-const REFUND_STATUS_ORDER: OrderStatus[] = [
-  "pending_payment",
-  "paid",
-  "shipped",
-  "completed",
-  "cancelled",
-  "refunded",
-];
-
-interface TimelineItem {
-  label: string;
-  time: string;
-  desc?: string;
-  dot: string;
+function payStatusTag(status: string) {
+  if (status === "success") return <Tag color="green">已支付</Tag>;
+  if (status === "refunded") return <Tag color="red">已退款</Tag>;
+  if (status === "pending") return <Tag color="gold">待支付</Tag>;
+  if (status === "failed") return <Tag>已失败</Tag>;
+  return <Tag>{status}</Tag>;
 }
 
-function buildTimeline(o: AdminOrderDetail): TimelineItem[] {
-  const list: TimelineItem[] = [];
-  list.push({
-    label: "创建订单",
-    time: o.created_at,
-    desc: o.buyer_note ? `买家备注：${o.buyer_note}` : undefined,
-    dot: "bg-gray-400",
-  });
-  if (o.paid_at) {
-    list.push({
-      label: "支付成功",
-      time: o.paid_at,
-      desc: o.payment_method ? `支付方式：${methodLabel(o.payment_method)} · 实付 ${formatYuan(o.paid_amount)}` : undefined,
-      dot: "bg-blue-500",
-    });
-  }
-  if (o.shipped_at) {
-    const tracking = o.tracking;
-    list.push({
-      label: "商家发货",
-      time: o.shipped_at,
-      desc: tracking ? `${tracking.company ?? ""} ${tracking.tracking_no ?? ""}`.trim() : undefined,
-      dot: "bg-indigo-500",
-    });
-  }
-  if (o.refund?.requested_at) {
-    list.push({
-      label: "买家申请退款",
-      time: o.refund.requested_at,
-      desc: o.refund.reason ? `退款原因：${o.refund.reason}` : undefined,
-      dot: "bg-amber-500",
-    });
-  }
-  if (o.refund?.reviewed_at) {
-    const rejected = o.refund.status === "rejected";
-    list.push({
-      label: rejected ? "退款申请被拒绝" : "退款审核通过",
-      time: o.refund.reviewed_at,
-      desc: rejected ? `拒绝原因：${o.refund.reject_reason ?? "—"}` : `退款金额 ${formatYuan(o.refund.amount)}`,
-      dot: rejected ? "bg-red-500" : "bg-rose-500",
-    });
-  }
-  if (o.refund?.refunded_at) {
-    list.push({
-      label: "退款完成",
-      time: o.refund.refunded_at,
-      desc: `退款金额 ${formatYuan(o.refund.amount)}`,
-      dot: "bg-rose-500",
-    });
-  }
-  if (o.completed_at) {
-    list.push({ label: "订单完成", time: o.completed_at, dot: "bg-emerald-500" });
-  }
-  if (o.cancelled_at) {
-    const desc = [o.cancel_reason, o.cancelled_by ? `操作人：${o.cancelled_by}` : ""].filter(Boolean).join(" · ");
-    list.push({
-      label: "订单关闭",
-      time: o.cancelled_at,
-      desc: desc || undefined,
-      dot: "bg-gray-500",
-    });
-  }
-  return list.filter((t) => !!t.time).sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
+function cancelByLabel(by: string | null | undefined): string {
+  if (by === "user") return "买家取消";
+  if (by === "admin") return "运营关闭";
+  if (by === "system") return "系统超时关闭";
+  return "—";
 }
 
 export function AdminOrderDetailPage() {
-  const { orderNo } = useParams<{ orderNo: string }>();
+  const { orderNo = "" } = useParams<{ orderNo: string }>();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { modal } = AntdApp.useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["admin-order", orderNo],
-    queryFn: () => adminOrderApi.get(orderNo as string),
+  const detailQuery = useQuery({
+    queryKey: ["admin", "order", orderNo],
+    queryFn: () => adminOrderApi.get(orderNo),
     enabled: !!orderNo,
     retry: false,
   });
+  const order = detailQuery.data;
 
-  // 弹层状态
+  const settingsQuery = useQuery({
+    queryKey: ["admin", "settings"],
+    queryFn: adminOpsApi.settings,
+    staleTime: 60_000,
+  });
+  const freeThreshold =
+    typeof settingsQuery.data?.["shop.free_shipping_threshold"] === "number"
+      ? (settingsQuery.data["shop.free_shipping_threshold"] as number)
+      : 9900;
+
+  const restockQuery = useQuery({
+    queryKey: ["admin", "order", orderNo, "restock-check", order?.refund?.status ?? "none"],
+    queryFn: () =>
+      adminOrderApi.inventoryLogs({
+        order_no: orderNo,
+        type: "refund_restock",
+        page: 1,
+        page_size: 1,
+      }),
+    enabled: !!order && order.refund?.status === "completed",
+  });
+
+  const applyOrder = (updated: AdminOrderDetail) => {
+    queryClient.setQueryData(["admin", "order", orderNo], updated);
+  };
+
+  const refresh = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["admin", "order", orderNo] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "orders"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "dashboard"] }),
+    ]);
+  };
+
+  // ------------------------------ 管理员备注 ------------------------------
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteTouched, setNoteTouched] = useState(false);
+
+  useEffect(() => {
+    if (!order) return;
+    if (!noteTouched) setNoteDraft(order.admin_note ?? "");
+  }, [order, noteTouched]);
+
+  useEffect(() => {
+    setNoteTouched(false);
+    setNoteDraft("");
+    setNoteError(null);
+  }, [orderNo]);
+
+  const noteDirty = !!order && noteDraft !== (order.admin_note ?? "");
+
+  const saveNote = async () => {
+    if (!order || savingNote) return;
+    if (noteDraft.length > 500) {
+      setNoteError("管理员备注最多 500 字");
+      return;
+    }
+    setSavingNote(true);
+    setNoteError(null);
+    try {
+      const updated = await adminOrderApi.updateNote(
+        order.order_no,
+        noteDraft.trim() ? noteDraft.trim() : null,
+      );
+      applyOrder(updated);
+      setNoteTouched(false);
+      setNoteDraft(updated.admin_note ?? "");
+      adminMsg.success("备注已保存（仅后台可见）");
+      await queryClient.invalidateQueries({ queryKey: ["admin", "order", orderNo] });
+    } catch (e) {
+      adminMsg.error(errorText(e, "备注保存失败，请稍后重试"));
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  // ------------------------------ 弹窗状态 ------------------------------
   const [shipOpen, setShipOpen] = useState(false);
-  const [shipCompany, setShipCompany] = useState("");
+  const [shipCompany, setShipCompany] = useState(SHIP_COMPANIES[0]);
   const [shipNo, setShipNo] = useState("");
-  const [shipErrors, setShipErrors] = useState<Record<string, string>>({});
-  const [shipConfirm, setShipConfirm] = useState(false);
-
-  const [approveOpen, setApproveOpen] = useState(false);
-  const [restock, setRestock] = useState(true);
-
-  const [rejectOpen, setRejectOpen] = useState(false);
-  const [rejectReason, setRejectReason] = useState("");
-  const [rejectError, setRejectError] = useState<string | null>(null);
+  const [shipErrors, setShipErrors] = useState<{ company?: string; no?: string }>({});
+  const [busy, setBusy] = useState(false);
 
   const [closeOpen, setCloseOpen] = useState(false);
   const [closeReason, setCloseReason] = useState("");
   const [closeError, setCloseError] = useState<string | null>(null);
 
-  const [completeOpen, setCompleteOpen] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [refundMode, setRefundMode] = useState<"approve" | "reject">("approve");
+  const [restock, setRestock] = useState(true);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectError, setRejectError] = useState<string | null>(null);
 
-  const [busy, setBusy] = useState(false);
-
-  // 备注
-  const [noteDraft, setNoteDraft] = useState("");
-  const [noteSaving, setNoteSaving] = useState(false);
+  // 从订单列表「审核」跳转时自动打开退款审核弹窗
   useEffect(() => {
-    setNoteDraft(data?.admin_note ?? "");
-  }, [data?.order_no, data?.admin_note]);
-
-  const applyUpdated = (updated: AdminOrderDetail) => {
-    queryClient.setQueryData(["admin-order", orderNo], updated);
-    void queryClient.invalidateQueries({ queryKey: ["admin-orders"] });
-    void queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] });
-    void queryClient.invalidateQueries({ queryKey: ["admin-inventory"] });
-  };
-
-  const timeline = useMemo(() => (data ? buildTimeline(data) : []), [data]);
-
-  if (isLoading) {
-    return (
-      <div>
-        <div className="mb-4 flex items-center gap-3">
-          <Skeleton className="h-8 w-64" />
-        </div>
-        <div className="grid grid-cols-[minmax(0,1fr)_360px] items-start gap-4">
-          <div className="space-y-4">
-            <Skeleton className="h-72 w-full" />
-            <Skeleton className="h-40 w-full" />
-          </div>
-          <div className="space-y-4">
-            <Skeleton className="h-40 w-full" />
-            <Skeleton className="h-48 w-full" />
-            <Skeleton className="h-64 w-full" />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (isError || !data) {
-    const notFound = error instanceof ApiError && error.status === 404;
-    return (
-      <div>
-        <div className="mb-4">
-          <Link to="/admin/orders" className="inline-flex items-center gap-0.5 text-xs text-ink-muted hover:text-brand">
-            <ArrowLeft className="h-3.5 w-3.5" />
-            返回订单列表
-          </Link>
-        </div>
-        <AdminCard>
-          <ErrorBlock
-            message={notFound ? "订单不存在" : error instanceof Error ? error.message : "订单加载失败"}
-            onRetry={notFound ? undefined : () => void refetch()}
-          />
-        </AdminCard>
-      </div>
-    );
-  }
-
-  const o = data;
-  const actions = o.allowed_actions ?? [];
-  const refund = o.refund;
-  const hasRefund = !!refund && refund.status !== "none";
-  const showRefundAmount = hasRefund && refund.status === "completed";
-  const tracking = o.tracking;
-  const noteDirty = noteDraft.trim() !== (o.admin_note ?? "").trim();
-
-  const runAction = async (fn: () => Promise<AdminOrderDetail>, successMsg: string) => {
-    setBusy(true);
-    try {
-      const updated = await fn();
-      applyUpdated(updated);
-      toast.success(successMsg);
-      return true;
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "操作失败，请稍后重试");
-      void refetch();
-      void queryClient.invalidateQueries({ queryKey: ["admin-orders"] });
-      return false;
-    } finally {
-      setBusy(false);
+    if (!order) return;
+    if (searchParams.get("refund") === "1") {
+      if (order.allowed_actions.includes("approve_refund") || order.allowed_actions.includes("reject_refund")) {
+        openRefundReview();
+      }
+      const next = new URLSearchParams(searchParams);
+      next.delete("refund");
+      setSearchParams(next, { replace: true });
     }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order]);
 
   const openShip = () => {
-    setShipCompany("");
+    setShipCompany(SHIP_COMPANIES[0]);
     setShipNo("");
     setShipErrors({});
     setShipOpen(true);
   };
 
-  const validateShip = (): boolean => {
-    const fe: Record<string, string> = {};
-    const company = shipCompany.trim();
-    const no = shipNo.trim();
-    if (!company) fe.company = "请填写快递公司";
-    else if (company.length > 30) fe.company = "快递公司最多 30 个字";
-    if (!no) fe.no = "请填写运单号";
-    else if (!TRACKING_NO_RE.test(no)) fe.no = "运单号仅支持字母、数字和连字符（-）";
-    else if (no.length > 40) fe.no = "运单号最多 40 位";
-    setShipErrors(fe);
-    return Object.keys(fe).length === 0;
+  const openClose = () => {
+    setCloseReason("");
+    setCloseError(null);
+    setCloseOpen(true);
+  };
+
+  const openRefundReview = () => {
+    setRefundMode("approve");
+    setRestock(true);
+    setRejectReason("");
+    setRejectError(null);
+    setRefundOpen(true);
   };
 
   const submitShip = async () => {
-    const ok = await runAction(
-      () => adminOrderApi.ship(o.order_no, { tracking_company: shipCompany.trim(), tracking_no: shipNo.trim() }),
-      "已发货",
-    );
-    if (ok) {
-      setShipConfirm(false);
+    if (!order || busy) return;
+    const fe: { company?: string; no?: string } = {};
+    const company = shipCompany.trim();
+    const no = shipNo.trim();
+    if (!company) fe.company = "请选择快递公司";
+    else if (company.length > 30) fe.company = "快递公司最多 30 个字";
+    if (!no) fe.no = "请填写运单号";
+    else if (no.length > 40) fe.no = "运单号最多 40 位";
+    else if (!TRACKING_NO_RE.test(no)) fe.no = "运单号仅支持字母、数字和连字符（-）";
+    setShipErrors(fe);
+    if (Object.keys(fe).length > 0) return;
+    setBusy(true);
+    try {
+      const updated = await adminOrderApi.ship(order.order_no, {
+        tracking_company: company,
+        tracking_no: no,
+      });
+      applyOrder(updated);
       setShipOpen(false);
+      adminMsg.success("发货成功，订单已变为待收货");
+      await refresh();
+    } catch (e) {
+      adminMsg.error(errorText(e, "发货失败，请稍后重试"));
+      await refresh();
+    } finally {
+      setBusy(false);
     }
-  };
-
-  const submitApprove = async () => {
-    const ok = await runAction(() => adminOrderApi.approveRefund(o.order_no, restock), "已通过退款");
-    if (ok) setApproveOpen(false);
-  };
-
-  const submitReject = async () => {
-    const reason = rejectReason.trim();
-    if (!reason) {
-      setRejectError("请填写拒绝原因");
-      return;
-    }
-    if (reason.length > 200) {
-      setRejectError("拒绝原因最多 200 个字");
-      return;
-    }
-    const ok = await runAction(() => adminOrderApi.rejectRefund(o.order_no, reason), "已拒绝退款申请");
-    if (ok) setRejectOpen(false);
   };
 
   const submitClose = async () => {
+    if (!order || busy) return;
     const reason = closeReason.trim();
     if (!reason) {
       setCloseError("请填写关闭原因");
@@ -308,709 +252,942 @@ export function AdminOrderDetailPage() {
       setCloseError("关闭原因最多 200 个字");
       return;
     }
-    const ok = await runAction(() => adminOrderApi.close(o.order_no, reason), "订单已关闭");
-    if (ok) setCloseOpen(false);
+    setBusy(true);
+    try {
+      const updated = await adminOrderApi.close(order.order_no, reason);
+      applyOrder(updated);
+      setCloseOpen(false);
+      adminMsg.success("订单已关闭，库存已回补");
+      await refresh();
+    } catch (e) {
+      adminMsg.error(errorText(e, "关闭订单失败，请稍后重试"));
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const submitComplete = async () => {
-    const ok = await runAction(() => adminOrderApi.complete(o.order_no), "订单已完成");
-    if (ok) setCompleteOpen(false);
+  const confirmComplete = () => {
+    if (!order) return;
+    modal.confirm({
+      title: "完成订单",
+      content: `确定将订单「${order.order_no}」标记为已完成吗？仅已发货订单可完成，完成后不可撤销，买家不可再申请退款。`,
+      okText: "确认完成",
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          const updated = await adminOrderApi.complete(order.order_no);
+          applyOrder(updated);
+          adminMsg.success("订单已完成");
+          await refresh();
+        } catch (e) {
+          adminMsg.error(errorText(e, "操作失败，请稍后重试"));
+          await refresh();
+        }
+      },
+    });
   };
 
-  const saveNote = async () => {
-    if (noteDraft.trim().length > 500) {
-      toast.error("备注最多 500 个字");
+  const submitRefund = async () => {
+    if (!order || busy) return;
+    if (refundMode === "reject") {
+      const reason = rejectReason.trim();
+      if (!reason) {
+        setRejectError("请填写拒绝原因");
+        return;
+      }
+      if (reason.length > 200) {
+        setRejectError("拒绝原因最多 200 个字");
+        return;
+      }
+      setBusy(true);
+      try {
+        const updated = await adminOrderApi.rejectRefund(order.order_no, reason);
+        applyOrder(updated);
+        setRefundOpen(false);
+        adminMsg.success("已拒绝退款申请，订单保持待发货");
+        await refresh();
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "VALIDATION_ERROR") {
+          const map = validationErrors(e);
+          setRejectError(map.reason ?? errorText(e, "拒绝原因不符合要求"));
+        } else {
+          adminMsg.error(errorText(e, "操作失败，请稍后重试"));
+          await refresh();
+        }
+      } finally {
+        setBusy(false);
+      }
       return;
     }
-    setNoteSaving(true);
+    setBusy(true);
     try {
-      const updated = await adminOrderApi.updateNote(o.order_no, noteDraft.trim() ? noteDraft.trim() : null);
-      applyUpdated(updated);
-      toast.success("备注已保存");
+      const updated = await adminOrderApi.approveRefund(order.order_no, restock);
+      applyOrder(updated);
+      setRefundOpen(false);
+      adminMsg.success("退款已通过，订单已变为已退款");
+      await refresh();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "备注保存失败，请稍后重试");
+      adminMsg.error(errorText(e, "操作失败，请稍后重试"));
+      await refresh();
     } finally {
-      setNoteSaving(false);
+      setBusy(false);
     }
   };
+
+  // ------------------------------ 派生数据 ------------------------------
+  const itemCount = useMemo(
+    () => (order ? order.items.reduce((s, it) => s + it.quantity, 0) : 0),
+    [order],
+  );
+
+  const events = useMemo(() => {
+    if (!order) return [] as { time: string; title: string; desc?: string }[];
+    const list: { time: string; title: string; desc?: string }[] = [];
+    const refund = order.refund;
+    list.push({
+      time: order.created_at,
+      title: "买家提交订单",
+      desc: `订单号 ${order.order_no}`,
+    });
+    if (order.paid_at) {
+      list.push({
+        time: order.paid_at,
+        title: "买家支付成功",
+        desc: `支付方式：${payMethodLabel(order.payment_method)} · 实付 ${formatYuan(order.paid_amount)}`,
+      });
+    }
+    if (refund?.requested_at) {
+      list.push({
+        time: refund.requested_at,
+        title: "买家申请退款",
+        desc: refund.reason ? `退款原因：${refund.reason}` : undefined,
+      });
+    }
+    if (refund?.reviewed_at) {
+      if (refund.status === "rejected") {
+        list.push({
+          time: refund.reviewed_at,
+          title: "退款申请被拒绝",
+          desc: `拒绝原因：${refund.reject_reason ?? "—"}`,
+        });
+      } else {
+        list.push({
+          time: refund.reviewed_at,
+          title: "退款申请已通过",
+          desc: `退款金额 ${formatYuan(refund.amount)}`,
+        });
+      }
+    }
+    if (refund?.refunded_at) {
+      list.push({
+        time: refund.refunded_at,
+        title: "退款已完成",
+        desc: `退款金额 ${formatYuan(refund.amount)}`,
+      });
+    }
+    if (order.shipped_at) {
+      list.push({
+        time: order.shipped_at,
+        title: "商家已发货",
+        desc: order.tracking
+          ? `${order.tracking.company ?? "快递"} · ${order.tracking.tracking_no ?? "—"}`
+          : undefined,
+      });
+    }
+    if (order.completed_at) {
+      list.push({
+        time: order.completed_at,
+        title: "订单已完成",
+        desc: "订单交易完成",
+      });
+    }
+    if (order.cancelled_at) {
+      list.push({
+        time: order.cancelled_at,
+        title: "订单已取消",
+        desc: `${cancelByLabel(order.cancelled_by)}${order.cancel_reason ? `：${order.cancel_reason}` : ""}`,
+      });
+    }
+    return list.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+  }, [order]);
+
+  // ------------------------------ 渲染 ------------------------------
+  const backNode = (
+    <span className="adm-back" onClick={() => navigate("/admin/orders")}>
+      <ArrowLeftOutlined /> 返回订单列表
+    </span>
+  );
+
+  if (!orderNo || (detailQuery.isError && detailQuery.error instanceof ApiError && detailQuery.error.status === 404)) {
+    return (
+      <div>
+        <AdminPageHead back={backNode} title="订单详情" />
+        <Card className="adm-card">
+          <div className="adm-empty-box">
+            <InboxOutlined style={{ fontSize: 42, color: "rgba(0,0,0,.25)" }} />
+            <div style={{ marginTop: 10, fontSize: 15, fontWeight: 600 }}>订单不存在</div>
+            <div style={{ marginTop: 4, fontSize: 13, color: "rgba(0,0,0,.45)" }}>
+              请返回订单列表查看
+            </div>
+            <Button
+              type="primary"
+              style={{ marginTop: 16 }}
+              onClick={() => navigate("/admin/orders")}
+            >
+              返回订单列表
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  if (detailQuery.isLoading || !order) {
+    if (detailQuery.isError) {
+      return (
+        <div>
+          <AdminPageHead back={backNode} title="订单详情" />
+          <Alert
+            type="error"
+            showIcon
+            message="订单加载失败"
+            description={errorText(detailQuery.error, "请稍后重试")}
+            action={
+              <Button size="small" onClick={() => void detailQuery.refetch()}>
+                重试
+              </Button>
+            }
+          />
+        </div>
+      );
+    }
+    return (
+      <div>
+        <AdminPageHead
+          back={backNode}
+          title="订单详情"
+          sub="查看订单明细、收货信息、支付与退款记录，并处理发货 / 退款审核 / 关闭 / 完成"
+        />
+        <Card className="adm-card">
+          <Skeleton active paragraph={{ rows: 8 }} />
+        </Card>
+      </div>
+    );
+  }
+
+  const refund = order.refund;
+  const hasRefund = !!refund && refund.status !== "none";
+  const actions = order.allowed_actions ?? [];
+  const headPaid =
+    order.status === "pending_payment"
+      ? order.payable_amount
+      : order.status === "refunded"
+        ? (refund?.amount ?? order.paid_amount)
+        : order.paid_amount;
+
+  const totalLabel =
+    order.status === "refunded"
+      ? "已退款金额"
+      : order.status === "pending_payment"
+        ? "应付金额"
+        : "实付金额";
+  const totalValue =
+    order.status === "refunded"
+      ? (refund?.amount ?? order.paid_amount)
+      : order.status === "pending_payment"
+        ? order.payable_amount
+        : order.paid_amount;
+
+  const shippingNote =
+    order.shipping_fee === 0
+      ? freeThreshold > 0
+        ? `（满 ${formatYuanShort(freeThreshold)} 已免）`
+        : "（包邮）"
+      : "";
+
+  const stepCurrent =
+    order.status === "pending_payment"
+      ? 1
+      : order.status === "paid"
+        ? 2
+        : order.status === "shipped"
+          ? 3
+          : order.status === "completed"
+            ? 4
+            : 1;
+  const stepStatus =
+    order.status === "cancelled" || order.status === "refunded" ? "error" : undefined;
+
+  const stepItems = [
+    { title: "提交订单", description: formatDateTime(order.created_at) },
+    {
+      title: "买家支付",
+      description: order.paid_at
+        ? formatDateTime(order.paid_at)
+        : order.status === "cancelled"
+          ? "订单已取消"
+          : "等待买家付款",
+    },
+    {
+      title: "商家发货",
+      description: order.shipped_at
+        ? formatDateTime(order.shipped_at)
+        : order.status === "refunded"
+          ? "退款完成，未发货"
+          : "待发货",
+    },
+    {
+      title: "订单完成",
+      description: order.completed_at ? formatDateTime(order.completed_at) : "—",
+    },
+  ];
+
+  const itemColumns: TableProps<OrderItem>["columns"] = [
+    {
+      title: "商品",
+      key: "goods",
+      render: (_: unknown, item) => (
+        <div className="adm-order-item-main">
+          <AdminThumb src={item.image_url} alt={item.title} size={44} />
+          <div className="info">
+            <div className="adm-cell-title" style={{ fontSize: 13 }}>
+              {item.title}
+            </div>
+            <div className="adm-cell-sub">
+              {item.specs_text || "默认规格"} · {PRODUCT_TYPE_LABEL[item.product_type]}
+            </div>
+            {item.sale_mode === "presale" && item.estimated_ship_at ? (
+              <div className="adm-cell-sub">
+                预售 · 预计 {formatDate(item.estimated_ship_at)} 发货
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: "单价",
+      dataIndex: "unit_price",
+      width: 100,
+      render: (v: number) => <span className="adm-mono">{formatYuan(v)}</span>,
+    },
+    {
+      title: "数量",
+      dataIndex: "quantity",
+      width: 70,
+      render: (v: number) => <span className="adm-mono">× {v}</span>,
+    },
+    {
+      title: "小计",
+      dataIndex: "subtotal",
+      width: 104,
+      render: (v: number) => (
+        <span className="adm-mono" style={{ fontWeight: 500 }}>
+          {formatYuan(v)}
+        </span>
+      ),
+    },
+  ];
+
+  const restockText =
+    refund?.status === "completed"
+      ? restockQuery.isLoading
+        ? "查询中…"
+        : restockQuery.data
+          ? restockQuery.data.total > 0
+            ? "已回补库存"
+            : "不回补库存"
+          : "—"
+      : "";
 
   return (
     <div>
-      {/* 页头 */}
-      <div className="mb-4">
-        <Link to="/admin/orders" className="mb-1 inline-flex items-center gap-0.5 text-xs text-ink-muted hover:text-brand">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          返回订单列表
-        </Link>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-mono text-xl font-bold text-ink">{o.order_no}</h1>
-            <span className={`chip ${ORDER_STATUS_STYLE[o.status]}`}>{ORDER_STATUS_LABEL[o.status]}</span>
-            {hasRefund && (
-              <span className={`chip ${REFUND_STATUS_STYLE[o.refund_status]}`}>
-                {REFUND_STATUS_LABEL[o.refund_status]}
-              </span>
-            )}
-            <CopyButton text={o.order_no} label="复制订单号" />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {actions.includes("ship") && (
-              <button type="button" className="btn-primary min-h-[36px] px-3.5 text-sm" onClick={openShip}>
-                <Truck className="h-4 w-4" />
-                发货
-              </button>
-            )}
-            {actions.includes("approve_refund") && (
-              <button
-                type="button"
-                className="btn-primary min-h-[36px] px-3.5 text-sm"
-                onClick={() => {
-                  setRestock(true);
-                  setApproveOpen(true);
-                }}
-              >
-                <RotateCcw className="h-4 w-4" />
-                通过退款
-              </button>
-            )}
-            {actions.includes("reject_refund") && (
-              <button
-                type="button"
-                className="btn-outline min-h-[36px] px-3.5 text-sm"
-                onClick={() => {
-                  setRejectReason("");
-                  setRejectError(null);
-                  setRejectOpen(true);
-                }}
-              >
-                拒绝退款
-              </button>
-            )}
-            {actions.includes("complete") && (
-              <button type="button" className="btn-outline min-h-[36px] px-3.5 text-sm" onClick={() => setCompleteOpen(true)}>
-                <Check className="h-4 w-4" />
-                完成订单
-              </button>
-            )}
-            {actions.includes("close") && (
-              <button
-                type="button"
-                className="btn-danger min-h-[36px] px-3.5 text-sm"
-                onClick={() => {
-                  setCloseReason("");
-                  setCloseError(null);
-                  setCloseOpen(true);
-                }}
-              >
-                <X className="h-4 w-4" />
-                关闭订单
-              </button>
-            )}
-          </div>
+      <AdminPageHead
+        back={backNode}
+        title="订单详情"
+        sub="查看订单明细、收货信息、支付与退款记录，并处理发货 / 退款审核 / 关闭 / 完成"
+      />
+
+      {/* 详情头 */}
+      <div className="adm-detail-head">
+        <div style={{ minWidth: 0 }}>
+          <h2>
+            <span className="adm-mono">订单 {order.order_no}</span>
+            <OrderStatusTag status={order.status} refundStatus={order.refund_status} />
+            {order.refund_status === "rejected" ? <Tag>退款被拒</Tag> : null}
+          </h2>
+          <p>
+            买家 {order.user.nickname || "未设置昵称"}（{order.user.email || "—"}） · 下单时间{" "}
+            {formatDateTimeSec(order.created_at)} · 实付 {formatYuan(headPaid)}
+          </p>
+        </div>
+        <div className="adm-detail-head-actions">
+          {actions.includes("ship") ? (
+            <Button type="primary" icon={<SendOutlined />} onClick={openShip}>
+              发货
+            </Button>
+          ) : null}
+          {actions.includes("approve_refund") || actions.includes("reject_refund") ? (
+            <Button
+              style={{ background: "#faad14", borderColor: "#faad14", color: "#fff" }}
+              icon={<AuditOutlined />}
+              onClick={openRefundReview}
+            >
+              审核退款
+            </Button>
+          ) : null}
+          {actions.includes("complete") ? (
+            <Button
+              style={{ background: "#52c41a", borderColor: "#52c41a", color: "#fff" }}
+              icon={<CheckCircleOutlined />}
+              onClick={confirmComplete}
+            >
+              完成订单
+            </Button>
+          ) : null}
+          {actions.includes("close") ? (
+            <Button danger icon={<StopOutlined />} onClick={openClose}>
+              关闭订单
+            </Button>
+          ) : null}
         </div>
       </div>
 
-      {/* 状态说明条 */}
-      <div className="mb-4 rounded-card bg-white px-4 py-3 text-xs text-ink-muted shadow-soft">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
-          <span>
-            下单时间：<span className="text-ink">{formatDateTimeSec(o.created_at)}</span>
-          </span>
-          <span>
-            支付时间：<span className="text-ink">{o.paid_at ? formatDateTimeSec(o.paid_at) : "—"}</span>
-          </span>
-          <span>
-            发货时间：<span className="text-ink">{o.shipped_at ? formatDateTimeSec(o.shipped_at) : "—"}</span>
-          </span>
-          <span>
-            完成时间：<span className="text-ink">{o.completed_at ? formatDateTimeSec(o.completed_at) : "—"}</span>
-          </span>
-          {o.status === "pending_payment" && (
-            <span className="text-amber-600">支付截止：{formatDateTimeSec(o.expire_at)}</span>
-          )}
-        </div>
-      </div>
+      {/* 步骤条 */}
+      <Card className="adm-card adm-steps-card" styles={{ body: { padding: "18px 20px 12px" } }}>
+        <Steps size="small" current={stepCurrent} status={stepStatus} items={stepItems} />
+      </Card>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_360px] items-start gap-4">
+      <div className="adm-order-cols">
         {/* 左列 */}
-        <div className="space-y-4">
-          {/* 商品明细 */}
-          <AdminCard title={`商品明细（共 ${o.items.reduce((acc, it) => acc + it.quantity, 0)} 件）`}>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="text-xs text-ink-muted">
-                    <th className="pb-2 font-semibold">商品</th>
-                    <th className="w-24 pb-2 text-right font-semibold">单价</th>
-                    <th className="w-16 pb-2 text-right font-semibold">数量</th>
-                    <th className="w-28 pb-2 text-right font-semibold">小计</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {o.items.map((it, idx) => (
-                    <tr key={`${it.sku_id}-${idx}`} className="border-t border-line/70">
-                      <td className="py-3 pr-3">
-                        <div className="flex items-start gap-3">
-                          <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-brand-soft">
-                            <ImageWithFallback src={it.image_url} alt={it.title} className="h-full w-full" />
-                          </div>
-                          <div className="min-w-0">
-                            <Link
-                              to={`/admin/products/${it.product_id}/edit`}
-                              className="line-clamp-2 text-sm font-medium text-ink hover:text-brand"
-                            >
-                              {it.title}
-                            </Link>
-                            <div className="mt-0.5 text-xs text-ink-muted">{it.specs_text}</div>
-                            <div className="mt-1 flex flex-wrap items-center gap-1">
-                              <span className="chip bg-page text-[11px] text-ink-muted">{PRODUCT_TYPE_LABEL[it.product_type]}</span>
-                              <span className="text-[11px] text-ink-muted">SKU #{it.sku_id}</span>
-                            </div>
-                            {it.estimated_ship_at && (
-                              <div className="mt-1 text-[11px] text-amber-600">
-                                预售 · 预计 {formatDate(it.estimated_ship_at)} 发货
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap py-3 text-right tabular-nums">{formatYuan(it.unit_price)}</td>
-                      <td className="py-3 text-right tabular-nums">×{it.quantity}</td>
-                      <td className="whitespace-nowrap py-3 text-right font-semibold tabular-nums text-ink">
-                        {formatYuan(it.subtotal)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        <div style={{ minWidth: 0 }}>
+          <Card
+            className="adm-card"
+            title="商品明细"
+            extra={<span className="adm-card-extra-muted">共 {itemCount} 件</span>}
+          >
+            <Table<OrderItem>
+              className="adm-order-items-table"
+              rowKey={(item) => `${item.sku_id}-${item.title}-${item.specs_text}`}
+              size="small"
+              pagination={false}
+              columns={itemColumns}
+              dataSource={order.items}
+              scroll={{ x: 560 }}
+            />
+            <div className="adm-amount-box">
+              <div className="row">
+                <span>商品小计</span>
+                <b>{formatYuan(order.goods_amount)}</b>
+              </div>
+              <div className="row">
+                <span>运费</span>
+                <b>
+                  {formatYuan(order.shipping_fee)}
+                  {shippingNote ? (
+                    <span style={{ marginLeft: 4, fontWeight: 400, fontSize: 12, color: "rgba(0,0,0,.45)" }}>
+                      {shippingNote}
+                    </span>
+                  ) : null}
+                </b>
+              </div>
+              <div className="row total">
+                <span>{totalLabel}</span>
+                <b>{formatYuan(totalValue)}</b>
+              </div>
             </div>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-muted">
-              <span>订单项为下单时的快照，商品后续修改不影响本订单。</span>
-              <Link
-                to={`/admin/inventory?order_no=${o.order_no}`}
-                className="inline-flex items-center gap-1 text-accent hover:underline"
-              >
-                <Package className="h-3.5 w-3.5" />
-                查看该订单库存流水
-              </Link>
-            </div>
-          </AdminCard>
+          </Card>
 
-          {/* 金额 */}
-          <AdminCard title="金额信息">
-            <div className="ml-auto max-w-sm space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-ink-muted">商品小计</span>
-                <span className="tabular-nums">{formatYuan(o.goods_amount)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-ink-muted">运费</span>
-                <span className="tabular-nums">{o.shipping_fee === 0 ? "免运费" : formatYuan(o.shipping_fee)}</span>
-              </div>
-              <div className="flex justify-between border-t border-line pt-2 font-medium">
-                <span>应付金额</span>
-                <span className="tabular-nums">{formatYuan(o.payable_amount)}</span>
-              </div>
-              <div className="flex justify-between text-base font-bold">
-                <span>实付金额</span>
-                <span className="tabular-nums text-brand">{formatYuan(o.paid_amount)}</span>
-              </div>
-              {showRefundAmount && (
-                <div className="flex justify-between text-rose-600">
-                  <span>退款金额</span>
-                  <span className="tabular-nums">-{formatYuan(refund.amount)}</span>
+          <Card className="adm-card" title="订单与收货信息">
+            <div className="adm-kv">
+              <span>订单号</span>
+              <b className="adm-mono">{order.order_no}</b>
+            </div>
+            <div className="adm-kv">
+              <span>下单时间</span>
+              <b>{formatDateTimeSec(order.created_at)}</b>
+            </div>
+            <div className="adm-kv">
+              <span>买家</span>
+              <b>
+                {order.user.nickname || "未设置昵称"}
+                {order.user.email ? `（${order.user.email}）` : ""}
+              </b>
+            </div>
+            <div className="adm-kv">
+              <span>支付时间</span>
+              <b>{order.paid_at ? formatDateTimeSec(order.paid_at) : "—"}</b>
+            </div>
+            <div className="adm-kv">
+              <span>支付方式</span>
+              <b>
+                {order.paid_at || order.payment
+                  ? payMethodLabel(order.payment?.method ?? order.payment_method)
+                  : "—"}
+              </b>
+            </div>
+            <div className="adm-kv">
+              <span>收货人</span>
+              <b>
+                {order.receiver.name} {order.receiver.phone}
+              </b>
+            </div>
+            <div className="adm-kv">
+              <span>收货地址</span>
+              <b>
+                {order.receiver.province}
+                {order.receiver.city}
+                {order.receiver.district}
+                {order.receiver.detail}
+              </b>
+            </div>
+            <div className="adm-kv">
+              <span>买家备注</span>
+              <b>{order.buyer_note || "无"}</b>
+            </div>
+            <div className="adm-kv">
+              <span>物流信息</span>
+              <b>
+                {order.tracking && order.tracking.tracking_no ? (
+                  <>
+                    {order.tracking.company || "快递"} ·{" "}
+                    <span className="adm-mono">{order.tracking.tracking_no}</span>
+                    {order.shipped_at ? `（${formatDateTime(order.shipped_at)}）` : ""}
+                  </>
+                ) : (
+                  "—"
+                )}
+              </b>
+            </div>
+            {order.status === "cancelled" || order.cancelled_at ? (
+              <>
+                <div className="adm-kv">
+                  <span>取消方式</span>
+                  <b>{cancelByLabel(order.cancelled_by)}</b>
                 </div>
-              )}
-            </div>
-          </AdminCard>
-
-          {/* 支付记录 */}
-          <AdminCard title="支付记录">
-            {o.payments.length === 0 ? (
-              <div className="py-6 text-center text-sm text-ink-muted">暂无支付记录</div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="text-xs text-ink-muted">
-                      <th className="pb-2 font-semibold">支付单号</th>
-                      <th className="pb-2 font-semibold">渠道</th>
-                      <th className="pb-2 text-right font-semibold">金额</th>
-                      <th className="pb-2 font-semibold">状态</th>
-                      <th className="pb-2 font-semibold">交易号</th>
-                      <th className="pb-2 font-semibold">支付时间</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {o.payments.map((p) => (
-                      <tr key={p.payment_no} className="border-t border-line/70">
-                        <td className="whitespace-nowrap py-2.5 font-mono text-xs">{p.payment_no}</td>
-                        <td className="whitespace-nowrap py-2.5 text-xs">{methodLabel(p.method)}</td>
-                        <td className="whitespace-nowrap py-2.5 text-right tabular-nums">{formatYuan(p.amount)}</td>
-                        <td className="whitespace-nowrap py-2.5 text-xs">
-                          <span
-                            className={clsx(
-                              "chip",
-                              p.status === "paid" || p.status === "success"
-                                ? "bg-green-50 text-green-700"
-                                : p.status === "pending"
-                                  ? "bg-amber-50 text-amber-700"
-                                  : "bg-gray-100 text-gray-500",
-                            )}
-                          >
-                            {PAYMENT_STATUS_LABEL[p.status] ?? p.status}
-                          </span>
-                        </td>
-                        <td className="max-w-[180px] truncate py-2.5 font-mono text-xs text-ink-muted" title={p.transaction_id ?? ""}>
-                          {p.transaction_id || "—"}
-                        </td>
-                        <td className="whitespace-nowrap py-2.5 text-xs text-ink-muted">{formatDateTime(p.paid_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </AdminCard>
+                <div className="adm-kv">
+                  <span>取消原因</span>
+                  <b>{order.cancel_reason || "—"}</b>
+                </div>
+                <div className="adm-kv">
+                  <span>取消时间</span>
+                  <b>{order.cancelled_at ? formatDateTimeSec(order.cancelled_at) : "—"}</b>
+                </div>
+              </>
+            ) : null}
+          </Card>
         </div>
 
         {/* 右列 */}
-        <div className="space-y-4">
-          {/* 买家信息 */}
-          <AdminCard
-            title={
-              <span className="flex items-center gap-1.5">
-                <User className="h-4 w-4 text-accent" />
-                买家信息
-              </span>
-            }
+        <div style={{ minWidth: 0 }}>
+          <Card
+            className="adm-card"
+            title="管理员备注"
+            extra={<span className="adm-card-extra-muted">仅后台可见</span>}
           >
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between gap-2">
-                <span className="text-ink-muted">昵称</span>
-                <span className="font-medium text-ink">{o.user.nickname || "未设置昵称"}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-ink-muted">邮箱</span>
-                <span className="break-all text-ink">{o.user.email}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-ink-muted">用户 ID</span>
-                <span className="tabular-nums text-ink">#{o.user.id}</span>
-              </div>
-              <div className="flex flex-wrap gap-2 pt-1 text-xs">
-                <Link
-                  to={`/admin/customers?keyword=${encodeURIComponent(o.user.email)}`}
-                  className="rounded-full border border-line px-2.5 py-1.5 text-accent hover:bg-accent/10"
-                >
-                  查看用户资料
-                </Link>
-                <Link
-                  to={`/admin/orders?user_id=${o.user.id}`}
-                  className="rounded-full border border-line px-2.5 py-1.5 text-accent hover:bg-accent/10"
-                >
-                  该用户全部订单
-                </Link>
-              </div>
-            </div>
-          </AdminCard>
-
-          {/* 收货信息 */}
-          <AdminCard title="收货信息">
-            <div className="space-y-1.5 text-sm">
-              <div className="flex gap-2">
-                <span className="w-16 shrink-0 text-ink-muted">收货人</span>
-                <span className="font-medium text-ink">{o.receiver.name}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-16 shrink-0 text-ink-muted">手机号</span>
-                <span className="tabular-nums text-ink">{o.receiver.phone}</span>
-                <CopyButton text={o.receiver.phone} label="复制" />
-              </div>
-              <div className="flex gap-2">
-                <span className="w-16 shrink-0 text-ink-muted">地址</span>
-                <span className="leading-6 text-ink">
-                  {o.receiver.province}
-                  {o.receiver.city}
-                  {o.receiver.district} {o.receiver.detail}
-                </span>
-              </div>
-            </div>
-          </AdminCard>
-
-          {/* 物流信息 */}
-          <AdminCard title="物流信息">
-            {tracking && (tracking.company || tracking.tracking_no) ? (
-              <div className="space-y-2 text-sm">
-                <div className="flex gap-2">
-                  <span className="w-16 shrink-0 text-ink-muted">快递公司</span>
-                  <span className="text-ink">{tracking.company || "—"}</span>
-                </div>
-                <div className="flex gap-2">
-                  <span className="w-16 shrink-0 text-ink-muted">运单号</span>
-                  <span className="flex items-center gap-2">
-                    <span className="font-mono text-ink">{tracking.tracking_no || "—"}</span>
-                    {tracking.tracking_no && <CopyButton text={tracking.tracking_no} label="复制" />}
-                  </span>
-                </div>
-                <div className="flex gap-2">
-                  <span className="w-16 shrink-0 text-ink-muted">发货时间</span>
-                  <span className="text-ink">{formatDateTime(tracking.shipped_at)}</span>
-                </div>
-              </div>
-            ) : (
-              <div className="py-3 text-sm text-ink-muted">尚未发货</div>
-            )}
-          </AdminCard>
-
-          {/* 退款信息 */}
-          {hasRefund && (
-            <AdminCard
-              title={
-                <span className="flex items-center gap-1.5">
-                  <RotateCcw className="h-4 w-4 text-rose-500" />
-                  退款信息
-                </span>
-              }
-            >
-              <div className="space-y-2 text-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-ink-muted">退款状态</span>
-                  <span className={`chip ${REFUND_STATUS_STYLE[refund.status]}`}>{REFUND_STATUS_LABEL[refund.status]}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-ink-muted">退款金额</span>
-                  <span className="font-medium tabular-nums text-ink">{formatYuan(refund.amount)}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="shrink-0 text-ink-muted">买家原因</span>
-                  <span className="text-right leading-5 text-ink">{refund.reason || "—"}</span>
-                </div>
-                {refund.reject_reason && (
-                  <div className="flex justify-between gap-2">
-                    <span className="shrink-0 text-ink-muted">拒绝原因</span>
-                    <span className="text-right leading-5 text-red-600">{refund.reject_reason}</span>
-                  </div>
-                )}
-                <div className="flex justify-between gap-2 text-xs text-ink-muted">
-                  <span>申请时间</span>
-                  <span>{formatDateTime(refund.requested_at)}</span>
-                </div>
-                {refund.reviewed_at && (
-                  <div className="flex justify-between gap-2 text-xs text-ink-muted">
-                    <span>审核时间</span>
-                    <span>{formatDateTime(refund.reviewed_at)}</span>
-                  </div>
-                )}
-                {refund.refunded_at && (
-                  <div className="flex justify-between gap-2 text-xs text-ink-muted">
-                    <span>退款完成</span>
-                    <span>{formatDateTime(refund.refunded_at)}</span>
-                  </div>
-                )}
-              </div>
-            </AdminCard>
-          )}
-
-          {/* 时间线 */}
-          <AdminCard title="订单时间线">
-            {timeline.length === 0 ? (
-              <div className="py-3 text-sm text-ink-muted">暂无记录</div>
-            ) : (
-              <ol className="relative space-y-3 pl-5">
-                <span className="absolute left-[5px] top-1.5 h-[calc(100%-12px)] w-px bg-line" aria-hidden />
-                {timeline.map((t, idx) => (
-                  <li key={`${t.label}-${idx}`} className="relative">
-                    <span className={clsx("absolute -left-5 top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-white", t.dot)} />
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <span className="text-sm font-medium text-ink">{t.label}</span>
-                      <span className="text-[11px] tabular-nums text-ink-muted">{formatDateTimeSec(t.time)}</span>
-                    </div>
-                    {t.desc && <div className="mt-0.5 break-all text-xs leading-5 text-ink-muted">{t.desc}</div>}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </AdminCard>
-
-          {/* 管理员备注 */}
-          <AdminCard title="管理员备注（仅内部可见）">
-            <textarea
-              className="input min-h-[92px]"
+            <Input.TextArea
+              rows={4}
               maxLength={500}
-              placeholder="记录与买家的沟通、补发、特殊说明等，不超过 500 字"
+              showCount
+              placeholder="最多 500 字，可反复修改或清空"
               value={noteDraft}
-              onChange={(e) => setNoteDraft(e.target.value)}
+              status={noteError ? "error" : undefined}
+              onChange={(e) => {
+                setNoteDraft(e.target.value);
+                setNoteTouched(true);
+                setNoteError(null);
+              }}
             />
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <span className="text-xs text-ink-muted">{noteDraft.trim().length}/500</span>
-              <div className="flex gap-2">
-                {noteDirty && (
-                  <button
-                    type="button"
-                    className="btn-ghost min-h-[34px] border border-line px-3 text-xs"
-                    onClick={() => setNoteDraft(o.admin_note ?? "")}
-                    disabled={noteSaving}
-                  >
-                    撤销修改
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn-primary min-h-[34px] px-3 text-xs"
-                  onClick={() => void saveNote()}
-                  disabled={noteSaving || !noteDirty}
-                >
-                  {noteSaving && <Spinner className="h-3.5 w-3.5" />}
-                  保存备注
-                </button>
-              </div>
+            {noteError ? <div className="err-msg">{noteError}</div> : null}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 10 }}>
+              <span style={{ fontSize: 12, color: "rgba(0,0,0,.45)", lineHeight: 1.6 }}>
+                保存后仅后台可见，前台订单详情不展示该备注。
+              </span>
+              <Button
+                type="primary"
+                size="small"
+                loading={savingNote}
+                disabled={!noteDirty}
+                onClick={() => void saveNote()}
+              >
+                保存备注
+              </Button>
             </div>
-            {o.admin_note && (
-              <div className="mt-2 text-[11px] text-ink-muted">最近保存：{noteDraft.trim() === o.admin_note ? "与当前内容一致" : "已修改未保存"}</div>
-            )}
-          </AdminCard>
+          </Card>
 
-          {/* 状态流转提示 */}
-          <div className="rounded-card border border-dashed border-line bg-white/70 px-4 py-3 text-[11px] leading-5 text-ink-muted">
-            当前可执行操作：
-            {actions.length === 0
-              ? "无（订单已处于终态或当前状态不允许操作）"
-              : actions.map((a) => {
-                  const map: Record<string, string> = {
-                    ship: "发货",
-                    approve_refund: "通过退款",
-                    reject_refund: "拒绝退款",
-                    close: "关闭订单",
-                    complete: "完成订单",
-                  };
-                  return map[a] ?? a;
-                }).join(" / ")}
-            <div className="mt-1">
-              状态集合：{REFUND_STATUS_ORDER.map((s) => ORDER_STATUS_LABEL[s]).join("、")}。
+          <Card
+            className="adm-card"
+            title="退款记录"
+            extra={hasRefund ? <RefundTag status={refund.status} /> : undefined}
+          >
+            {!hasRefund ? (
+              <div style={{ fontSize: 13, color: "rgba(0,0,0,.45)", padding: "6px 0" }}>
+                暂无退款记录
+              </div>
+            ) : (
+              <>
+                <div className="adm-kv">
+                  <span>退款金额</span>
+                  <b className="adm-mono">{formatYuan(refund.amount)}</b>
+                </div>
+                <div className="adm-kv">
+                  <span>申请时间</span>
+                  <b>{refund.requested_at ? formatDateTime(refund.requested_at) : "—"}</b>
+                </div>
+                <div className="adm-kv">
+                  <span>退款原因</span>
+                  <b>{refund.reason || "—"}</b>
+                </div>
+                <div className="adm-kv">
+                  <span>审核时间</span>
+                  <b>{refund.reviewed_at ? formatDateTime(refund.reviewed_at) : "—"}</b>
+                </div>
+                {refund.reject_reason ? (
+                  <div className="adm-kv">
+                    <span>拒绝原因</span>
+                    <b style={{ color: "#cf1322" }}>{refund.reject_reason}</b>
+                  </div>
+                ) : null}
+                {refund.refunded_at ? (
+                  <div className="adm-kv">
+                    <span>退款完成</span>
+                    <b>{formatDateTime(refund.refunded_at)}</b>
+                  </div>
+                ) : null}
+                {refund.status === "completed" ? (
+                  <div className="adm-kv">
+                    <span>库存处理</span>
+                    <b>{restockText}</b>
+                  </div>
+                ) : null}
+                {refund.status === "requested" ? (
+                  <Button
+                    type="primary"
+                    block
+                    style={{ marginTop: 10 }}
+                    icon={<AuditOutlined />}
+                    onClick={openRefundReview}
+                  >
+                    去审核
+                  </Button>
+                ) : null}
+              </>
+            )}
+          </Card>
+
+          <Card className="adm-card" title="支付记录">
+            {order.payments.length === 0 ? (
+              <div style={{ fontSize: 13, color: "rgba(0,0,0,.45)", padding: "6px 0" }}>
+                订单尚未支付，暂无支付记录
+              </div>
+            ) : (
+              order.payments.map((p) => (
+                <div className="adm-pay-card" key={p.payment_no}>
+                  <div className="adm-kv">
+                    <span>支付单号</span>
+                    <b className="adm-mono">{p.payment_no}</b>
+                  </div>
+                  <div className="adm-kv">
+                    <span>支付方式</span>
+                    <b>{payMethodLabel(p.method)}</b>
+                  </div>
+                  <div className="adm-kv">
+                    <span>模拟交易号</span>
+                    <b className="adm-mono">{p.transaction_id || "—"}</b>
+                  </div>
+                  <div className="adm-kv">
+                    <span>支付金额</span>
+                    <b className="adm-mono">{formatYuan(p.amount)}</b>
+                  </div>
+                  <div className="adm-kv">
+                    <span>支付状态</span>
+                    <b>{payStatusTag(p.status)}</b>
+                  </div>
+                  {p.paid_at ? (
+                    <div className="adm-kv">
+                      <span>支付时间</span>
+                      <b>{formatDateTime(p.paid_at)}</b>
+                    </div>
+                  ) : null}
+                </div>
+              ))
+            )}
+          </Card>
+
+          <Card className="adm-card" title="操作记录">
+            <div className="adm-timeline-list">
+              {events.map((ev, i) => (
+                <div className="adm-timeline-item" key={`${ev.time}-${i}`}>
+                  <i className="adm-timeline-dot" />
+                  <div>
+                    <b>{ev.title}</b>
+                    {ev.desc ? (
+                      <span style={{ color: "rgba(0,0,0,.65)" }}>{ev.desc}</span>
+                    ) : null}
+                    <span>{formatDateTimeSec(ev.time)}</span>
+                  </div>
+                </div>
+              ))}
             </div>
-          </div>
+          </Card>
         </div>
       </div>
 
-      {/* 发货弹层 */}
+      {/* 发货弹窗 */}
       <Modal
         open={shipOpen}
-        onClose={() => {
-          if (!busy) {
-            setShipOpen(false);
-            setShipConfirm(false);
-          }
-        }}
         title="订单发货"
-        size="md"
-        footer={
-          <>
-            <button type="button" className="btn-ghost border border-line" onClick={() => setShipOpen(false)} disabled={busy}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={busy}
-              onClick={() => {
-                if (validateShip()) setShipConfirm(true);
-              }}
-            >
-              下一步
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <div className="rounded-xl bg-page px-3.5 py-3 text-xs leading-5 text-ink-muted">
-            收货人：{o.receiver.name}（{o.receiver.phone}）
-            <br />
-            {o.receiver.province}
-            {o.receiver.city}
-            {o.receiver.district} {o.receiver.detail}
-          </div>
-          <Field label="快递公司" required error={shipErrors.company}>
-            <input
-              className={clsx("input", shipErrors.company && "border-danger")}
-              maxLength={30}
-              placeholder="如：顺丰速运 / 中通快递"
-              value={shipCompany}
-              onChange={(e) => setShipCompany(e.target.value)}
-            />
-          </Field>
-          <Field label="运单号" required error={shipErrors.no} hint="仅支持字母、数字和连字符（-），最多 40 位">
-            <input
-              className={clsx("input", shipErrors.no && "border-danger")}
-              maxLength={40}
-              placeholder="如：SF1234567890"
-              value={shipNo}
-              onChange={(e) => setShipNo(e.target.value)}
-            />
-          </Field>
-        </div>
-      </Modal>
-
-      <ConfirmDialog
-        open={shipConfirm}
-        title="确认发货"
-        description={
-          <>
-            请确认快递信息无误：
-            <div className="mt-2 rounded-xl bg-page px-3 py-2 text-ink">
-              <div>快递公司：{shipCompany.trim()}</div>
-              <div>运单号：{shipNo.trim()}</div>
-            </div>
-            <div className="mt-2">提交后订单将变为「已发货」，用户可查看物流信息。</div>
-          </>
-        }
-        confirmText="确认发货"
-        loading={busy}
         onCancel={() => {
-          if (!busy) setShipConfirm(false);
+          if (!busy) setShipOpen(false);
         }}
-        onConfirm={() => void submitShip()}
-      />
-
-      {/* 通过退款弹层 */}
-      <Modal
-        open={approveOpen}
-        onClose={() => {
-          if (!busy) setApproveOpen(false);
-        }}
-        title="通过退款申请"
-        size="md"
-        footer={
-          <>
-            <button type="button" className="btn-ghost border border-line" onClick={() => setApproveOpen(false)} disabled={busy}>
-              取消
-            </button>
-            <button type="button" className="btn-primary" onClick={() => void submitApprove()} disabled={busy}>
-              {busy && <Spinner className="h-4 w-4" />}
-              确认通过退款
-            </button>
-          </>
-        }
+        maskClosable={!busy}
+        footer={[
+          <Button key="cancel" onClick={() => setShipOpen(false)} disabled={busy}>
+            取消
+          </Button>,
+          <Button key="ok" type="primary" loading={busy} onClick={() => void submitShip()}>
+            确认发货
+          </Button>,
+        ]}
       >
-        <div className="space-y-3 text-sm">
-          <div className="rounded-xl bg-rose-50 px-3.5 py-3 text-xs leading-6 text-rose-700">
-            <div className="flex items-center gap-1.5 font-semibold">
-              <AlertTriangle className="h-4 w-4" />
-              通过后订单将变为「已退款」，操作不可撤销
-            </div>
-            <div className="mt-1 flex justify-between">
-              <span>退款原因</span>
-              <span className="max-w-[70%] text-right">{refund?.reason || "—"}</span>
-            </div>
-            <div className="flex justify-between font-semibold">
-              <span>退款金额</span>
-              <span className="tabular-nums">{formatYuan(refund?.amount ?? o.paid_amount)}</span>
-            </div>
+        <div
+          style={{
+            marginBottom: 14,
+            padding: "10px 12px",
+            borderRadius: 8,
+            background: "#fafafa",
+            fontSize: 12.5,
+            lineHeight: 1.9,
+            color: "rgba(0,0,0,.65)",
+          }}
+        >
+          <div>
+            订单号：
+            <span className="adm-mono" style={{ color: "rgba(0,0,0,.88)" }}>
+              {order.order_no}
+            </span>
           </div>
-          <div className="flex items-center justify-between rounded-xl bg-page px-3.5 py-3">
-            <div>
-              <div className="text-sm font-medium">回补库存</div>
-              <div className="text-xs text-ink-muted">开启后退回的商品库存会恢复到对应 SKU，并记录库存流水</div>
-            </div>
-            <Switch checked={restock} onChange={setRestock} />
+          <div>
+            收货人：{order.receiver.name} {order.receiver.phone} · 共 {itemCount} 件
           </div>
-          <p className="text-xs leading-5 text-ink-muted">
-            说明：已发货订单的退款通过后不回补库存时，请自行确认货物退回情况。
-          </p>
+          <div style={{ color: "#d46b08" }}>
+            提交后订单将变为「待收货」，请确认收货信息与运单号无误。
+          </div>
+        </div>
+        <div className="adm-form-item" style={{ marginBottom: 14 }}>
+          <label>
+            <span className="req">*</span>快递公司
+          </label>
+          <Select
+            style={{ width: "100%" }}
+            value={shipCompany}
+            status={shipErrors.company ? "error" : undefined}
+            options={SHIP_COMPANIES.map((c) => ({ value: c, label: c }))}
+            onChange={(v) => {
+              setShipCompany(v);
+              setShipErrors((p) => ({ ...p, company: undefined }));
+            }}
+          />
+          {shipErrors.company ? <div className="err-msg">{shipErrors.company}</div> : null}
+        </div>
+        <div className="adm-form-item">
+          <label>
+            <span className="req">*</span>运单号
+          </label>
+          <Input
+            maxLength={40}
+            placeholder="如：SF1234567890"
+            value={shipNo}
+            status={shipErrors.no ? "error" : undefined}
+            onChange={(e) => {
+              setShipNo(e.target.value);
+              setShipErrors((p) => ({ ...p, no: undefined }));
+            }}
+            onPressEnter={() => void submitShip()}
+          />
+          {shipErrors.no ? (
+            <div className="err-msg">{shipErrors.no}</div>
+          ) : (
+            <div className="hint" style={{ marginTop: 4, fontSize: 12, color: "rgba(0,0,0,.45)" }}>
+              仅支持字母、数字和连字符（-），最多 40 位。
+            </div>
+          )}
         </div>
       </Modal>
 
-      {/* 拒绝退款弹层 */}
-      <Modal
-        open={rejectOpen}
-        onClose={() => {
-          if (!busy) setRejectOpen(false);
-        }}
-        title="拒绝退款申请"
-        size="md"
-        footer={
-          <>
-            <button type="button" className="btn-ghost border border-line" onClick={() => setRejectOpen(false)} disabled={busy}>
-              取消
-            </button>
-            <button type="button" className="btn-danger" onClick={() => void submitReject()} disabled={busy}>
-              {busy && <Spinner className="h-4 w-4" />}
-              确认拒绝
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <div className="rounded-xl bg-page px-3.5 py-3 text-xs leading-5 text-ink-muted">
-            买家退款原因：<span className="text-ink">{refund?.reason || "—"}</span>
-            <div className="mt-1">拒绝后订单状态保持不变，用户前台会看到拒绝原因。</div>
-          </div>
-          <Field label="拒绝原因" required error={rejectError} hint={`${rejectReason.trim().length}/200`}>
-            <textarea
-              className={clsx("input min-h-[96px]", rejectError && "border-danger")}
-              maxLength={200}
-              placeholder="请填写拒绝原因，将展示给用户"
-              value={rejectReason}
-              onChange={(e) => {
-                setRejectReason(e.target.value);
-                if (rejectError) setRejectError(null);
-              }}
-            />
-          </Field>
-        </div>
-      </Modal>
-
-      {/* 关闭订单弹层 */}
+      {/* 关闭订单弹窗 */}
       <Modal
         open={closeOpen}
-        onClose={() => {
+        title="关闭订单"
+        onCancel={() => {
           if (!busy) setCloseOpen(false);
         }}
-        title="关闭订单"
-        size="md"
-        footer={
-          <>
-            <button type="button" className="btn-ghost border border-line" onClick={() => setCloseOpen(false)} disabled={busy}>
-              取消
-            </button>
-            <button type="button" className="btn-danger" onClick={() => void submitClose()} disabled={busy}>
-              {busy && <Spinner className="h-4 w-4" />}
-              确认关闭
-            </button>
-          </>
-        }
+        maskClosable={!busy}
+        footer={[
+          <Button key="cancel" onClick={() => setCloseOpen(false)} disabled={busy}>
+            取消
+          </Button>,
+          <Button key="ok" danger type="primary" loading={busy} onClick={() => void submitClose()}>
+            确认关闭
+          </Button>,
+        ]}
       >
-        <div className="space-y-3">
-          <div className="rounded-xl bg-page px-3.5 py-3 text-xs leading-5 text-ink-muted">
-            仅待支付订单可关闭；关闭后占用库存会回补，订单不可恢复。
+        <div
+          style={{
+            marginBottom: 14,
+            padding: "10px 12px",
+            borderRadius: 8,
+            background: "#fafafa",
+            fontSize: 12.5,
+            lineHeight: 1.9,
+            color: "rgba(0,0,0,.65)",
+          }}
+        >
+          <div>
+            订单号：
+            <span className="adm-mono" style={{ color: "rgba(0,0,0,.88)" }}>
+              {order.order_no}
+            </span>
           </div>
-          <Field label="关闭原因" required error={closeError} hint={`${closeReason.trim().length}/200`}>
-            <textarea
-              className={clsx("input min-h-[96px]", closeError && "border-danger")}
-              maxLength={200}
-              placeholder="请填写关闭原因"
-              value={closeReason}
-              onChange={(e) => {
-                setCloseReason(e.target.value);
-                if (closeError) setCloseError(null);
-              }}
-            />
-          </Field>
+          <div style={{ color: "#d46b08" }}>
+            关闭后将回补占用库存，订单变为「已取消」，无法恢复。仅待付款订单可关闭。
+          </div>
+        </div>
+        <div className="adm-form-item">
+          <label>
+            <span className="req">*</span>关闭原因
+          </label>
+          <Input.TextArea
+            rows={3}
+            maxLength={200}
+            showCount
+            placeholder="请填写关闭原因（用户可见的取消说明），最多 200 字"
+            value={closeReason}
+            status={closeError ? "error" : undefined}
+            onChange={(e) => {
+              setCloseReason(e.target.value);
+              setCloseError(null);
+            }}
+          />
+          {closeError ? <div className="err-msg">{closeError}</div> : null}
         </div>
       </Modal>
 
-      {/* 完成订单确认 */}
-      <ConfirmDialog
-        open={completeOpen}
-        title="完成订单"
-        description="仅已发货订单可完成；完成后用户不可再申请退款。确定将订单标记为已完成吗？"
-        confirmText="确认完成"
-        loading={busy}
+      {/* 退款审核弹窗 */}
+      <Modal
+        open={refundOpen}
+        title="退款审核"
+        width={520}
         onCancel={() => {
-          if (!busy) setCompleteOpen(false);
+          if (!busy) setRefundOpen(false);
         }}
-        onConfirm={() => void submitComplete()}
-      />
+        maskClosable={!busy}
+        footer={[
+          <Button key="cancel" onClick={() => setRefundOpen(false)} disabled={busy}>
+            取消
+          </Button>,
+          <Button
+            key="ok"
+            type="primary"
+            danger={refundMode === "reject"}
+            loading={busy}
+            onClick={() => void submitRefund()}
+          >
+            {refundMode === "reject" ? "拒绝退款" : "通过退款"}
+          </Button>,
+        ]}
+      >
+        <div
+          style={{
+            marginBottom: 14,
+            padding: "10px 12px",
+            borderRadius: 8,
+            background: "#fafafa",
+            fontSize: 12.5,
+            lineHeight: 1.9,
+            color: "rgba(0,0,0,.65)",
+          }}
+        >
+          <div>
+            订单号：
+            <span className="adm-mono" style={{ color: "rgba(0,0,0,.88)" }}>
+              {order.order_no}
+            </span>
+          </div>
+          <div>
+            买家：{order.user.nickname || "未设置昵称"}
+            {order.user.email ? `（${order.user.email}）` : ""} · 实付：
+            <span className="adm-mono">{formatYuan(order.paid_amount)}</span>
+          </div>
+          <div>申请时间：{formatDateTime(refund?.requested_at)}</div>
+          <div>
+            退款原因：
+            <span style={{ color: "rgba(0,0,0,.88)" }}>{refund?.reason || "—"}</span>
+          </div>
+        </div>
+
+        <div className="adm-form-item" style={{ marginBottom: 12 }}>
+          <label>
+            <span className="req">*</span>审核结果
+          </label>
+          <Radio.Group
+            value={refundMode}
+            onChange={(e) => {
+              setRefundMode(e.target.value as "approve" | "reject");
+              setRejectError(null);
+            }}
+          >
+            <Radio value="approve">通过退款</Radio>
+            <Radio value="reject">拒绝退款</Radio>
+          </Radio.Group>
+        </div>
+
+        {refundMode === "approve" ? (
+          <div
+            style={{
+              padding: "12px 14px",
+              border: "1px solid #91caff",
+              borderRadius: 8,
+              background: "#f0f8ff",
+            }}
+          >
+            <Checkbox
+              checked={restock}
+              onChange={(e) => setRestock(e.target.checked)}
+              style={{ fontWeight: 500 }}
+            >
+              退款通过后回补库存（默认勾选）
+            </Checkbox>
+            <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.8, color: "rgba(0,0,0,.45)" }}>
+              通过后：订单变为「已退款」，支付单状态变为已退款，前台归入「已取消」并展示已退款标签；退款金额为实付金额{" "}
+              {formatYuan(order.paid_amount)}。
+            </div>
+          </div>
+        ) : (
+          <div className="adm-form-item">
+            <label>
+              <span className="req">*</span>拒绝原因
+            </label>
+            <Input.TextArea
+              rows={3}
+              maxLength={200}
+              showCount
+              placeholder="请填写拒绝原因（买家可见），最多 200 字"
+              value={rejectReason}
+              status={rejectError ? "error" : undefined}
+              onChange={(e) => {
+                setRejectReason(e.target.value);
+                setRejectError(null);
+              }}
+            />
+            {rejectError ? <div className="err-msg">{rejectError}</div> : null}
+            <div className="hint" style={{ marginTop: 4, fontSize: 12, color: "rgba(0,0,0,.45)" }}>
+              拒绝后订单保持「待发货」，买家可继续等待发货或再次申请售后。
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

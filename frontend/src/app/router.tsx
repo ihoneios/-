@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import { RequireAdmin, RequireSuperAdmin, RequireUser } from "@/app/guards";
-import { AdminLayout } from "@/layouts/AdminLayout";
+import { AdminLayoutRoot } from "@/layouts/AdminLayout";
 import { StorefrontLayout } from "@/layouts/StorefrontLayout";
 
 // 前台
@@ -28,8 +28,6 @@ import { DashboardPage } from "@/pages/admin/DashboardPage";
 import { ProductsPage } from "@/pages/admin/ProductsPage";
 import { ProductEditPage } from "@/pages/admin/ProductEditPage";
 import { CategoriesPage } from "@/pages/admin/CategoriesPage";
-import { IpsPage } from "@/pages/admin/IpsPage";
-import { TagsPage } from "@/pages/admin/TagsPage";
 import { OrdersPage as AdminOrdersPage } from "@/pages/admin/OrdersPage";
 import { AdminOrderDetailPage } from "@/pages/admin/OrderDetailPage";
 import { InventoryPage } from "@/pages/admin/InventoryPage";
@@ -127,7 +125,7 @@ export const router = createBrowserRouter([
     path: "/admin",
     element: (
       <RequireAdmin>
-        <AdminLayout />
+        <AdminLayoutRoot />
       </RequireAdmin>
     ),
     children: [
@@ -137,8 +135,6 @@ export const router = createBrowserRouter([
       { path: "products/new", element: <ProductEditPage /> },
       { path: "products/:id/edit", element: <ProductEditPage /> },
       { path: "categories", element: <CategoriesPage /> },
-      { path: "ips", element: <IpsPage /> },
-      { path: "tags", element: <TagsPage /> },
       { path: "orders", element: <AdminOrdersPage /> },
       { path: "orders/:orderNo", element: <AdminOrderDetailPage /> },
       { path: "inventory", element: <InventoryPage /> },

@@ -1,23 +1,19 @@
-import { useMemo } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
-import clsx from "clsx";
+import { useNavigate } from "react-router-dom";
+import { Alert, Button, Card, Segmented, Skeleton, Table, Tag, type TableProps } from "antd";
 import {
-  ArrowRight,
-  Boxes,
-  PackageCheck,
-  RotateCcw,
-  ShoppingBag,
-  Tag,
-  TrendingUp,
-  Wallet,
-} from "lucide-react";
+  AppstoreOutlined,
+  BellOutlined,
+  FileTextOutlined,
+  ReloadOutlined,
+  WalletOutlined,
+} from "@ant-design/icons";
 import {
   Bar,
   CartesianGrid,
   Cell,
   ComposedChart,
-  Legend,
   Line,
   Pie,
   PieChart,
@@ -27,431 +23,442 @@ import {
   YAxis,
 } from "recharts";
 import { adminOpsApi } from "@/api/adminOps";
-import { AdminCard, PageHeader } from "@/components/admin/AdminUI";
-import { ErrorBlock, Skeleton } from "@/components/ui";
-import { ORDER_STATUS_LABEL, ORDER_STATUS_STYLE } from "@/lib/constants";
-import { formatYuan } from "@/lib/money";
-import type { DashboardOverview, OrderStatus } from "@/types/admin";
+import { adminOrderApi } from "@/api/adminOrders";
+import { adminProductApi } from "@/api/adminProducts";
+import { AdminPageHead, ORDER_STATUS_HEX, OrderStatusTag } from "@/components/admin/AdminShared";
+import { formatShortDateTime } from "@/lib/time";
+import { formatYuan as money } from "@/lib/money";
+import { ORDER_STATUS_LABEL } from "@/lib/constants";
+import { assetUrl } from "@/lib/asset";
+import type { AdminOrderListItem, OrderStatus } from "@/types";
 
 type RangeKey = "today" | "7d" | "30d";
-const RANGES: { key: RangeKey; label: string }[] = [
-  { key: "today", label: "今日" },
-  { key: "7d", label: "近 7 天" },
-  { key: "30d", label: "近 30 天" },
+
+const RANGE_OPTIONS: { label: string; value: RangeKey }[] = [
+  { label: "今日", value: "today" },
+  { label: "近 7 天", value: "7d" },
+  { label: "近 30 天", value: "30d" },
 ];
 
-const STATUS_COLOR: Record<OrderStatus, string> = {
-  pending_payment: "#F59E0B",
-  paid: "#3B82F6",
-  shipped: "#6366F1",
-  completed: "#10B981",
-  cancelled: "#9CA3AF",
-  refunded: "#F43F5E",
+const RANGE_LABEL: Record<RangeKey, string> = {
+  today: "今日",
+  "7d": "近 7 天",
+  "30d": "近 30 天",
 };
 
-function readRange(raw: string | null): RangeKey {
-  return raw === "today" || raw === "7d" || raw === "30d" ? raw : "7d";
-}
-
-interface TooltipPayloadItem {
-  name?: string;
-  value?: number | string;
-  color?: string;
-}
-
-function TrendTooltip({
-  active,
-  payload,
-  label,
-}: {
-  active?: boolean;
-  payload?: TooltipPayloadItem[];
-  label?: string | number;
-}) {
-  if (!active || !payload || payload.length === 0) return null;
-  return (
-    <div className="rounded-xl border border-line bg-white px-3 py-2 text-xs shadow-lg">
-      <div className="mb-1 font-medium text-ink">{label}</div>
-      {payload.map((item, idx) => (
-        <div key={idx} className="flex items-center gap-1.5 text-ink-muted">
-          <span className="inline-block h-2 w-2 rounded-full" style={{ background: item.color }} />
-          <span>{item.name}：</span>
-          <span className="font-medium text-ink">
-            {item.name === "GMV（元）" ? `¥${Number(item.value ?? 0).toFixed(2)}` : Number(item.value ?? 0)}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
+const STATUS_ORDER: OrderStatus[] = [
+  "pending_payment",
+  "paid",
+  "shipped",
+  "completed",
+  "cancelled",
+  "refunded",
+];
 
 export function DashboardPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const range = readRange(searchParams.get("range"));
+  const navigate = useNavigate();
+  const [range, setRange] = useState<RangeKey>("7d");
+  const rangeLabel = RANGE_LABEL[range];
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["admin-dashboard", range],
+  const overviewQuery = useQuery({
+    queryKey: ["admin", "dashboard", range],
     queryFn: () => adminOpsApi.dashboard(range),
   });
+  const recentQuery = useQuery({
+    queryKey: ["admin", "orders", "recent"],
+    queryFn: () => adminOrderApi.list({ page: 1, page_size: 5 }),
+  });
+  const lowStockQuery = useQuery({
+    queryKey: ["admin", "products", "low-stock"],
+    queryFn: () => adminProductApi.list({ stock_warning: true, page: 1, page_size: 6 }),
+  });
 
-  const setRange = (next: RangeKey) => {
-    setSearchParams({ range: next });
-  };
+  const data = overviewQuery.data;
+  const trend = (data?.sales_trend ?? []).map((p) => ({
+    label: range === "today" ? "今日" : p.date.slice(5),
+    sales: p.gmv / 100,
+    orders: p.order_count,
+  }));
+  const dist = STATUS_ORDER.map((status) => {
+    const found = data?.status_distribution.find((x) => x.status === status);
+    return {
+      status,
+      label: ORDER_STATUS_LABEL[status],
+      color: ORDER_STATUS_HEX[status],
+      count: found?.count ?? 0,
+    };
+  });
+  const distTotal = dist.reduce((s, x) => s + x.count, 0);
+  const pieData = dist.filter((x) => x.count > 0);
 
-  const trendData = useMemo(
-    () =>
-      (data?.sales_trend ?? []).map((p) => ({
-        date: p.date,
-        gmvYuan: Number((p.gmv / 100).toFixed(2)),
-        order_count: p.order_count,
-      })),
-    [data],
-  );
+  const recentColumns: TableProps<AdminOrderListItem>["columns"] = [
+    {
+      title: "订单号",
+      dataIndex: "order_no",
+      render: (v: string) => (
+        <span className="adm-mono" style={{ fontSize: 12.5 }}>
+          {v}
+        </span>
+      ),
+    },
+    { title: "买家", key: "buyer", width: 72, render: (_, r) => r.user.nickname },
+    {
+      title: "实付",
+      key: "paid",
+      width: 82,
+      render: (_, r) => (
+        <span className="adm-mono">
+          {money(r.status === "pending_payment" ? r.payable_amount : r.paid_amount || r.payable_amount)}
+        </span>
+      ),
+    },
+    {
+      title: "状态",
+      key: "status",
+      width: 96,
+      render: (_, r) => <OrderStatusTag status={r.status} refundStatus={r.refund_status} />,
+    },
+    {
+      title: "下单时间",
+      dataIndex: "created_at",
+      width: 94,
+      render: (v: string) => (
+        <span className="adm-mono" style={{ fontSize: 12, color: "rgba(0,0,0,.65)" }}>
+          {formatShortDateTime(v)}
+        </span>
+      ),
+    },
+  ];
 
-  const statusData = useMemo(
-    () => (data?.status_distribution ?? []).filter((s) => s.count > 0),
-    [data],
-  );
-  const statusTotal = useMemo(() => statusData.reduce((acc, s) => acc + s.count, 0), [statusData]);
-
-  const hasTrendData = trendData.some((p) => p.gmvYuan > 0 || p.order_count > 0);
+  const lowItems = lowStockQuery.data?.items ?? [];
 
   return (
-    <div>
-      <PageHeader
-        title="仪表盘"
-        subtitle="经营数据概览（GMV 与支付订单按支付时间统计，不含已取消 / 待支付订单）"
-        actions={
-          <div className="inline-flex rounded-full border border-line bg-white p-1 shadow-soft">
-            {RANGES.map((r) => (
-              <button
-                key={r.key}
-                type="button"
-                onClick={() => setRange(r.key)}
-                className={clsx(
-                  "rounded-full px-3.5 py-1.5 text-xs font-medium transition",
-                  range === r.key ? "bg-brand text-white" : "text-ink-muted hover:text-ink",
-                )}
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
+    <>
+      <AdminPageHead
+        title="数据看板"
+        sub={`${rangeLabel}经营概览 · 自然日统计（Asia/Shanghai）· 数据为虚构示例`}
+        extra={
+          <Segmented<RangeKey> options={RANGE_OPTIONS} value={range} onChange={(v) => setRange(v)} />
         }
       />
 
-      {isLoading ? (
-        <DashboardSkeleton />
-      ) : isError ? (
-        <ErrorBlock
-          message={error instanceof Error ? error.message : "仪表盘数据加载失败"}
-          onRetry={() => void refetch()}
+      {overviewQuery.isError ? (
+        <Alert
+          type="error"
+          showIcon
+          message="看板数据加载失败"
+          description="请检查后端服务是否可用后重试。"
+          action={
+            <Button size="small" icon={<ReloadOutlined />} onClick={() => void overviewQuery.refetch()}>
+              重试
+            </Button>
+          }
+          style={{ marginBottom: 16 }}
         />
-      ) : data ? (
-        <DashboardContent data={data} trendData={trendData} statusData={statusData} statusTotal={statusTotal} hasTrendData={hasTrendData} />
       ) : null}
-    </div>
-  );
-}
 
-function DashboardSkeleton() {
-  return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-4 gap-4">
-        {Array.from({ length: 7 }).map((_, i) => (
-          <Skeleton key={i} className="h-24 w-full" />
-        ))}
-      </div>
-      <div className="grid grid-cols-3 gap-4">
-        <Skeleton className="col-span-2 h-80 w-full" />
-        <Skeleton className="h-80 w-full" />
-      </div>
-      <Skeleton className="h-60 w-full" />
-    </div>
-  );
-}
-
-function MetricCard({
-  label,
-  value,
-  icon,
-  hint,
-  to,
-  tone = "brand",
-}: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-  hint?: string;
-  to?: string;
-  tone?: "brand" | "blue" | "amber" | "rose" | "emerald" | "violet" | "slate";
-}) {
-  const toneCls: Record<string, string> = {
-    brand: "bg-brand-soft text-brand",
-    blue: "bg-blue-50 text-blue-600",
-    amber: "bg-amber-50 text-amber-600",
-    rose: "bg-rose-50 text-rose-600",
-    emerald: "bg-emerald-50 text-emerald-600",
-    violet: "bg-violet-50 text-violet-600",
-    slate: "bg-slate-100 text-slate-600",
-  };
-  const inner = (
-    <div className="flex h-full flex-col justify-between gap-3 rounded-card bg-white p-4 shadow-soft transition hover:shadow-md">
-      <div className="flex items-start justify-between gap-2">
-        <span className="text-xs font-medium text-ink-muted">{label}</span>
-        <span className={clsx("flex h-8 w-8 items-center justify-center rounded-xl", toneCls[tone])}>{icon}</span>
-      </div>
-      <div>
-        <div className="text-2xl font-bold tabular-nums text-ink">{value}</div>
-        {hint && <div className="mt-0.5 text-xs text-ink-muted">{hint}</div>}
-      </div>
-      {to && (
-        <div className="flex items-center gap-1 text-xs text-ink-muted">
-          查看明细
-          <ArrowRight className="h-3 w-3" />
-        </div>
-      )}
-    </div>
-  );
-  if (to) {
-    return (
-      <Link to={to} className="block h-full rounded-card focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
-        {inner}
-      </Link>
-    );
-  }
-  return inner;
-}
-
-function DashboardContent({
-  data,
-  trendData,
-  statusData,
-  statusTotal,
-  hasTrendData,
-}: {
-  data: DashboardOverview;
-  trendData: { date: string; gmvYuan: number; order_count: number }[];
-  statusData: { status: OrderStatus; count: number }[];
-  statusTotal: number;
-  hasTrendData: boolean;
-}) {
-  return (
-    <div className="space-y-4">
-      {/* 指标卡 */}
-      <div className="grid grid-cols-4 gap-4">
-        <MetricCard label="GMV（已支付）" value={formatYuan(data.gmv)} icon={<Wallet className="h-4 w-4" />} tone="brand" />
-        <MetricCard label="支付订单数" value={String(data.paid_order_count)} icon={<ShoppingBag className="h-4 w-4" />} tone="blue" />
-        <MetricCard label="客单价" value={formatYuan(data.avg_order_value)} icon={<TrendingUp className="h-4 w-4" />} tone="violet" />
-        <MetricCard
-          label="待发货订单"
-          value={String(data.pending_ship_count)}
-          icon={<PackageCheck className="h-4 w-4" />}
-          tone="amber"
-          to="/admin/orders?status=paid"
-        />
-        <MetricCard
-          label="待处理退款"
-          value={String(data.refund_requested_count)}
-          icon={<RotateCcw className="h-4 w-4" />}
-          tone="rose"
-          to="/admin/orders?refund_status=requested"
-        />
-        <MetricCard
-          label="低库存 SKU"
-          value={String(data.low_stock_sku_count)}
-          icon={<Boxes className="h-4 w-4" />}
-          tone="amber"
-          to="/admin/products?stock_warning=true"
-        />
-        <MetricCard
-          label="在售商品"
-          value={String(data.on_sale_product_count)}
-          icon={<Tag className="h-4 w-4" />}
-          tone="emerald"
-          to="/admin/products?status=on_sale"
-        />
-        <div className="flex flex-col justify-center gap-1 rounded-card border border-dashed border-line bg-white/60 p-4 text-xs leading-5 text-ink-muted">
-          <div className="font-semibold text-ink">口径说明</div>
-          <div>
-            {data.range === "today"
-              ? "今日 00:00 至当前。"
-              : data.range === "7d"
-                ? "近 7 天（含今日）。"
-                : "近 30 天（含今日）。"}
-          </div>
-          <div>GMV = 范围内已支付订单实付金额之和（扣除已退款）。</div>
-        </div>
-      </div>
-
-      {/* 图表区 */}
-      <div className="grid grid-cols-3 gap-4">
-        <AdminCard title="销售趋势（按日）" className="col-span-2">
-          {!hasTrendData ? (
-            <div className="flex h-[280px] items-center justify-center text-sm text-ink-muted">所选时间范围内暂无支付订单</div>
-          ) : (
-            <ResponsiveContainer width="100%" height={280}>
-              <ComposedChart data={trendData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#F0E4EA" vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tickFormatter={(d: string) => (typeof d === "string" ? d.slice(5) : d)}
-                  tick={{ fontSize: 11, fill: "#6B6775" }}
-                  tickLine={false}
-                  axisLine={{ stroke: "#F0E4EA" }}
-                  minTickGap={12}
-                />
-                <YAxis
-                  yAxisId="gmv"
-                  tick={{ fontSize: 11, fill: "#6B6775" }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={64}
-                  tickFormatter={(v: number) => `¥${v}`}
-                />
-                <YAxis
-                  yAxisId="orders"
-                  orientation="right"
-                  allowDecimals={false}
-                  tick={{ fontSize: 11, fill: "#6B6775" }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={36}
-                />
-                <Tooltip content={<TrendTooltip />} cursor={{ fill: "#FFF0F5" }} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar yAxisId="gmv" dataKey="gmvYuan" name="GMV（元）" fill="#E85D8A" radius={[6, 6, 0, 0]} maxBarSize={28} />
-                <Line
-                  yAxisId="orders"
-                  type="monotone"
-                  dataKey="order_count"
-                  name="订单数"
-                  stroke="#6C5CE7"
-                  strokeWidth={2}
-                  dot={{ r: 3, fill: "#6C5CE7" }}
-                  activeDot={{ r: 5 }}
-                />
-              </ComposedChart>
-            </ResponsiveContainer>
-          )}
-        </AdminCard>
-
-        <AdminCard title="订单状态分布">
-          {statusTotal === 0 ? (
-            <div className="flex h-[280px] items-center justify-center text-sm text-ink-muted">暂无订单数据</div>
-          ) : (
-            <div>
-              <div className="relative">
-                <ResponsiveContainer width="100%" height={180}>
-                  <PieChart>
-                    <Pie
-                      data={statusData}
-                      dataKey="count"
-                      nameKey="status"
-                      innerRadius={52}
-                      outerRadius={78}
-                      paddingAngle={2}
-                      stroke="#fff"
-                    >
-                      {statusData.map((s) => (
-                        <Cell key={s.status} fill={STATUS_COLOR[s.status]} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      formatter={(value: number | string, name: string) => [
-                        `${Number(value)} 单`,
-                        ORDER_STATUS_LABEL[name as OrderStatus] ?? String(name),
-                      ]}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-xl font-bold tabular-nums text-ink">{statusTotal}</span>
-                  <span className="text-[11px] text-ink-muted">全部订单</span>
-                </div>
+      {overviewQuery.isLoading || !data ? (
+        <Card className="adm-card">
+          <Skeleton active paragraph={{ rows: 6 }} />
+        </Card>
+      ) : (
+        <>
+          <div className="adm-stat-grid">
+            <div className="adm-stat-card">
+              <div className="adm-stat-top">
+                <span className="adm-stat-ico">
+                  <AppstoreOutlined />
+                </span>
+                <span className="adm-stat-title">商品数</span>
               </div>
-              <div className="mt-2 space-y-2">
-                {statusData.map((s) => {
-                  const pct = statusTotal > 0 ? Math.round((s.count / statusTotal) * 100) : 0;
-                  return (
-                    <div key={s.status} className="flex items-center gap-2 text-xs">
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: STATUS_COLOR[s.status] }} />
-                      <span className="w-16 shrink-0 text-ink">{ORDER_STATUS_LABEL[s.status]}</span>
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-page">
-                        <div className="h-full rounded-full" style={{ width: `${pct}%`, background: STATUS_COLOR[s.status] }} />
-                      </div>
-                      <span className="w-14 shrink-0 text-right tabular-nums text-ink-muted">
-                        {s.count} 单 · {pct}%
-                      </span>
-                    </div>
-                  );
-                })}
+              <div className="adm-stat-value">{data.product_count}</div>
+              <div className="adm-stat-foot">
+                在售 {data.on_sale_product_count} 件 · 低库存 SKU {data.low_stock_sku_count} 个
               </div>
             </div>
-          )}
-        </AdminCard>
-      </div>
+            <div className="adm-stat-card">
+              <div className="adm-stat-top">
+                <span className="adm-stat-ico purple">
+                  <FileTextOutlined />
+                </span>
+                <span className="adm-stat-title">
+                  订单数<small>· {rangeLabel}</small>
+                </span>
+              </div>
+              <div className="adm-stat-value">{data.order_count}</div>
+              <div className="adm-stat-foot">支付成功且当前非退款/取消的订单</div>
+            </div>
+            <div className="adm-stat-card">
+              <div className="adm-stat-top">
+                <span className="adm-stat-ico green">
+                  <WalletOutlined />
+                </span>
+                <span className="adm-stat-title">
+                  销售额<small>· {rangeLabel}</small>
+                </span>
+              </div>
+              <div className="adm-stat-value">{money(data.gmv)}</div>
+              <div className="adm-stat-foot">
+                支付成功订单实付合计 · 不含已退款 · 客单价 {money(data.avg_order_value)}
+              </div>
+            </div>
+            <div className="adm-stat-card">
+              <div className="adm-stat-top">
+                <span className="adm-stat-ico orange">
+                  <BellOutlined />
+                </span>
+                <span className="adm-stat-title">待处理</span>
+              </div>
+              <div className="adm-stat-value">{data.pending_ship_count}</div>
+              <div className="adm-stat-foot">
+                待发货订单（含退款申请中）· 其中退款待审核{" "}
+                <button
+                  type="button"
+                  className="adm-link"
+                  style={{ border: "none", background: "none", padding: 0, font: "inherit", cursor: "pointer" }}
+                  onClick={() => navigate("/admin/orders?tab=refund")}
+                >
+                  {data.refund_requested_count}
+                </button>
+              </div>
+            </div>
+          </div>
 
-      {/* Top 5 */}
-      <AdminCard title="商品销量 Top 5（按已支付订单统计）">
-        {data.top_products.length === 0 ? (
-          <div className="py-10 text-center text-sm text-ink-muted">所选时间范围内暂无商品销售数据</div>
-        ) : (
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr>
-                <th className="w-16 pb-2 text-xs font-semibold text-ink-muted">排名</th>
-                <th className="pb-2 text-xs font-semibold text-ink-muted">商品</th>
-                <th className="w-28 pb-2 text-right text-xs font-semibold text-ink-muted">销量（件）</th>
-                <th className="w-36 pb-2 text-right text-xs font-semibold text-ink-muted">GMV</th>
-                <th className="w-24 pb-2 text-right text-xs font-semibold text-ink-muted">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.top_products.map((p, idx) => (
-                <tr key={p.product_id} className="border-t border-line/70">
-                  <td className="py-3">
-                    <span
-                      className={clsx(
-                        "inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold",
-                        idx === 0
-                          ? "bg-amber-100 text-amber-700"
-                          : idx === 1
-                            ? "bg-slate-200 text-slate-700"
-                            : idx === 2
-                              ? "bg-orange-100 text-orange-700"
-                              : "bg-page text-ink-muted",
+          <div className="adm-dash-row">
+            <Card
+              className="adm-card"
+              title="销售趋势"
+              extra={
+                <span className="adm-legend-inline">
+                  <span>
+                    <i className="line" style={{ background: "#1677ff" }} />
+                    销售额（元）
+                  </span>
+                  <span>
+                    <i style={{ background: "rgba(22,119,255,.28)" }} />
+                    支付订单数（单）
+                  </span>
+                </span>
+              }
+            >
+              <div className="adm-chart-box">
+                {trend.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={trend} margin={{ top: 8, right: 6, bottom: 0, left: 0 }}>
+                      <CartesianGrid stroke="#f0f0f0" vertical={false} />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fontSize: 11, fill: "rgba(0,0,0,.45)" }}
+                        tickLine={false}
+                        axisLine={{ stroke: "#f0f0f0" }}
+                        interval="preserveStartEnd"
+                        minTickGap={18}
+                      />
+                      <YAxis
+                        yAxisId="sales"
+                        tick={{ fontSize: 11, fill: "rgba(0,0,0,.45)" }}
+                        tickLine={false}
+                        axisLine={false}
+                        width={58}
+                        tickFormatter={(v: number) => `¥${Math.round(v).toLocaleString("zh-CN")}`}
+                      />
+                      <YAxis
+                        yAxisId="orders"
+                        orientation="right"
+                        allowDecimals={false}
+                        tick={{ fontSize: 11, fill: "rgba(0,0,0,.45)" }}
+                        tickLine={false}
+                        axisLine={false}
+                        width={44}
+                        tickFormatter={(v: number) => `${v} 单`}
+                      />
+                      <Tooltip
+                        formatter={(value, name) => {
+                          if (name === "sales") return [`¥${Number(value).toLocaleString("zh-CN")}`, "销售额"];
+                          return [`${value} 单`, "支付订单数"];
+                        }}
+                        contentStyle={{ fontSize: 12, borderRadius: 6 }}
+                      />
+                      <Bar
+                        yAxisId="orders"
+                        dataKey="orders"
+                        fill="rgba(22,119,255,.22)"
+                        radius={[3, 3, 0, 0]}
+                        maxBarSize={26}
+                        name="orders"
+                      />
+                      <Line
+                        yAxisId="sales"
+                        type="monotone"
+                        dataKey="sales"
+                        stroke="#1677ff"
+                        strokeWidth={2.5}
+                        dot={{ r: trend.length === 1 ? 5 : 3.5, fill: "#fff", stroke: "#1677ff", strokeWidth: 2 }}
+                        activeDot={{ r: 5 }}
+                        name="sales"
+                      />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="adm-bp-empty">暂无数据</div>
+                )}
+              </div>
+            </Card>
+
+            <Card
+              className="adm-card"
+              title="订单状态分布"
+              extra={<span className="adm-card-extra-muted">当前全部订单</span>}
+            >
+              <div className="adm-donut-wrap">
+                <div className="adm-donut-chart">
+                  {distTotal > 0 ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={pieData}
+                          dataKey="count"
+                          nameKey="label"
+                          innerRadius={62}
+                          outerRadius={82}
+                          startAngle={90}
+                          endAngle={-270}
+                          stroke="none"
+                        >
+                          {pieData.map((entry) => (
+                            <Cell key={entry.status} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip formatter={(value, name) => [`${value} 单`, String(name)]} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <svg width="176" height="176" viewBox="0 0 176 176" role="img" aria-label="订单状态分布环形图（暂无订单）">
+                      <circle cx="88" cy="88" r="72" fill="none" stroke="#f0f0f0" strokeWidth="20" />
+                    </svg>
+                  )}
+                  <div className="adm-donut-center">
+                    <span>{distTotal > 0 ? "全部订单" : "暂无订单"}</span>
+                    {distTotal > 0 ? <b>{distTotal}</b> : null}
+                  </div>
+                </div>
+                <div className="adm-donut-legend">
+                  {dist.map((x) => (
+                    <div className="dl" key={x.status}>
+                      <span className="nm">
+                        <i style={{ background: x.color }} />
+                        {x.label}
+                        <b>{x.count}</b>
+                      </span>
+                      <span className="pct">
+                        {distTotal > 0 ? Math.round((x.count / distTotal) * 100) : 0}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Card>
+          </div>
+
+          <div className="adm-dash-row equal">
+            <Card
+              className="adm-card"
+              title="最近订单"
+              extra={
+                <button
+                  type="button"
+                  className="adm-link"
+                  style={{ border: "none", background: "none", padding: 0, font: "inherit", fontSize: 13, cursor: "pointer" }}
+                  onClick={() => navigate("/admin/orders")}
+                >
+                  查看全部
+                </button>
+              }
+            >
+              <div className="adm-mini-table">
+                <Table<AdminOrderListItem>
+                  rowKey="order_no"
+                  size="small"
+                  columns={recentColumns}
+                  dataSource={recentQuery.data?.items ?? []}
+                  loading={recentQuery.isLoading}
+                  pagination={false}
+                  locale={{
+                    emptyText: (
+                      <div style={{ padding: "18px 0", color: "rgba(0,0,0,.45)" }}>暂无订单</div>
+                    ),
+                  }}
+                  onRow={(r) => ({
+                    onClick: () => navigate(`/admin/orders/${encodeURIComponent(r.order_no)}`),
+                    style: { cursor: "pointer" },
+                  })}
+                />
+              </div>
+            </Card>
+
+            <Card
+              className="adm-card"
+              title={
+                <span>
+                  库存提醒{" "}
+                  <span style={{ fontSize: 12, color: "rgba(0,0,0,.45)", fontWeight: 400 }}>
+                    阈值 ≤ 5 件
+                  </span>
+                </span>
+              }
+              extra={
+                <button
+                  type="button"
+                  className="adm-link"
+                  style={{ border: "none", background: "none", padding: 0, font: "inherit", fontSize: 13, cursor: "pointer" }}
+                  onClick={() => navigate("/admin/products")}
+                >
+                  商品管理
+                </button>
+              }
+            >
+              {lowStockQuery.isLoading ? (
+                <Skeleton active paragraph={{ rows: 4 }} />
+              ) : lowItems.length === 0 ? (
+                <div className="adm-bp-empty" style={{ height: 160 }}>
+                  暂无低库存或售罄商品
+                </div>
+              ) : (
+                <div className="adm-low-list">
+                  {lowItems.map((p) => (
+                    <div className="adm-low-item" key={p.id}>
+                      <img className="img" src={assetUrl(p.cover_url)} alt={`${p.title} 占位图`} />
+                      <div className="main">
+                        <b>{p.title}</b>
+                        <span>
+                          {p.category.name} · {p.sale_mode === "presale" ? "预售" : "现货"} · 库存 {p.total_stock}
+                        </span>
+                      </div>
+                      {p.sold_out ? (
+                        <Tag color="red" style={{ marginInlineEnd: 0 }}>
+                          已售罄
+                        </Tag>
+                      ) : (
+                        <Tag color="orange" style={{ marginInlineEnd: 0 }}>
+                          低库存
+                        </Tag>
                       )}
-                    >
-                      {idx + 1}
-                    </span>
-                  </td>
-                  <td className="py-3 pr-3 font-medium text-ink">{p.title}</td>
-                  <td className="py-3 text-right tabular-nums">{p.sold_quantity}</td>
-                  <td className="py-3 text-right font-semibold tabular-nums text-brand">{formatYuan(p.gmv)}</td>
-                  <td className="py-3 text-right">
-                    <Link
-                      to={`/admin/products/${p.product_id}/edit`}
-                      className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
-                    >
-                      查看商品
-                      <ArrowRight className="h-3 w-3" />
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </AdminCard>
-
-      <div className="flex flex-wrap gap-2 text-xs text-ink-muted">
-        {(["pending_payment", "paid", "shipped", "completed", "cancelled", "refunded"] as OrderStatus[]).map((s) => (
-          <span key={s} className={clsx("chip", ORDER_STATUS_STYLE[s])}>
-            {ORDER_STATUS_LABEL[s]}
-          </span>
-        ))}
-      </div>
-    </div>
+                      <button
+                        type="button"
+                        className="adm-link"
+                        style={{ border: "none", background: "none", padding: 0, font: "inherit", fontSize: 13, cursor: "pointer" }}
+                        onClick={() => navigate(`/admin/products/${p.id}/edit`)}
+                      >
+                        去调整
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
+        </>
+      )}
+    </>
   );
 }

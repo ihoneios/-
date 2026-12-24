@@ -1,1619 +1,1477 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import clsx from "clsx";
-import { Check, ImagePlus, Plus, Trash2, X } from "lucide-react";
-import { Link, useBlocker, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Input,
+  Radio,
+  Select,
+  Skeleton,
+  Table,
+  type TableProps,
+} from "antd";
+import {
+  ArrowLeftOutlined,
+  ClockCircleOutlined,
+  CloudUploadOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  InboxOutlined,
+  InfoCircleOutlined,
+  LoadingOutlined,
+  PlusOutlined,
+} from "@ant-design/icons";
 import { ApiError } from "@/api/http";
 import { adminCatalogApi } from "@/api/adminCatalog";
 import { adminOpsApi } from "@/api/adminOps";
 import { adminProductApi } from "@/api/adminProducts";
+import { adminMsg } from "@/app/admin";
 import {
-  ConfirmDialog,
-  ErrorBlock,
-  Field,
-  ImageWithFallback,
-  Skeleton,
-  Spinner,
-  Switch,
-} from "@/components/ui";
-import {
-  AdminCard,
-  MarkdownEditor,
-  MultiImageUploader,
-  PageHeader,
-} from "@/components/admin/AdminUI";
-import {
-  PRODUCT_STATUS_LABEL,
-  PRODUCT_STATUS_STYLE,
-  PRODUCT_TYPE_LABEL,
-  SALE_MODE_LABEL,
-} from "@/lib/constants";
+  AdminPageHead,
+  FieldErr,
+  ProductStatusTag,
+  errorText,
+  validationErrors,
+} from "@/components/admin/AdminShared";
+import { MarkdownView } from "@/components/ui";
+import { assetUrl } from "@/lib/asset";
+import { PRODUCT_TYPE_LABEL, SALE_MODE_LABEL } from "@/lib/constants";
 import { fenToYuanInput, yuanToFen } from "@/lib/money";
-import { formatDateTime, todayLocal } from "@/lib/time";
-import { toast } from "@/stores/toast";
+import { formatDateTime, localInputToIso, todayLocal } from "@/lib/time";
 import type {
   AdminProductDetail,
+  ProductSpecInput,
   ProductStatus,
+  ProductSkuInput,
   ProductType,
-  ProductUpsertPayload,
+  ProductUpsertInput,
   SaleMode,
-  SkuAdmin,
-} from "@/types/admin";
+} from "@/types";
 
-// ---------------------------------------------------------------------------
-// 草稿模型
-// ---------------------------------------------------------------------------
-interface SpecDraft {
-  id?: number | null;
+let seq = 0;
+const uid = (prefix: string) => `${prefix}-${++seq}`;
+
+interface SpecRow {
+  key: string;
   name: string;
-  values: string[];
-  input: string;
-  /** 维度名被清空时保留的原名称，用于继续匹配旧 SKU 行 */
-  legacyName?: string;
+  valuesText: string;
+  sortOrder: number;
 }
 
-interface SkuDraft {
+interface SkuRow {
   key: string;
-  id?: number | null;
+  id?: number;
   spec_values: Record<string, string>;
   price: string;
   original_price: string;
   stock: string;
   unlimited_stock: boolean;
-  image_url: string;
-  sku_code: string;
+  image_url?: string | null;
+  sku_code?: string | null;
   is_active: boolean;
 }
 
-interface ProductForm {
-  title: string;
-  subtitle: string;
-  product_type: ProductType;
-  sale_mode: SaleMode;
-  category_id: string;
-  ip_id: string;
-  character_id: string;
-  studio_name: string;
-  images: string[];
-  description: string;
-  purchase_notice: string;
-  estimated_ship_at: string;
-  is_featured: boolean;
-  sort_weight: string;
-  tag_ids: number[];
+function parseValues(text: string): string[] {
+  return text
+    .split(/[/,，、\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
-const EMPTY_FORM: ProductForm = {
-  title: "",
-  subtitle: "",
-  product_type: "doujin",
-  sale_mode: "in_stock",
-  category_id: "",
-  ip_id: "",
-  character_id: "",
-  studio_name: "",
-  images: [],
-  description: "",
-  purchase_notice: "",
-  estimated_ship_at: "",
-  is_featured: false,
-  sort_weight: "0",
-  tag_ids: [],
-};
-
-let skuSeq = 0;
-function nextSkuKey(): string {
-  skuSeq += 1;
-  return `draft-sku-${skuSeq}`;
-}
-
-function blankSku(spec_values: Record<string, string>, price = "", stock = "0"): SkuDraft {
+function newSkuRow(combo: Record<string, string> = {}): SkuRow {
   return {
-    key: nextSkuKey(),
-    id: null,
-    spec_values,
-    price,
+    key: uid("sku"),
+    spec_values: { ...combo },
+    price: "",
     original_price: "",
-    stock,
+    stock: "0",
     unlimited_stock: false,
-    image_url: "",
-    sku_code: "",
     is_active: true,
   };
 }
 
-function cartesian(lists: string[][]): string[][] {
-  return lists.reduce<string[][]>((acc, list) => acc.flatMap((prev) => list.map((v) => [...prev, v])), [[]]);
+function sameSpecValues(a: Record<string, string>, b: Record<string, string>): boolean {
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => a[k] === b[k]);
 }
 
-function serializeDraft(form: ProductForm, specs: SpecDraft[], skus: SkuDraft[]): string {
-  return JSON.stringify({
-    form,
-    specs: specs.map((s) => ({ id: s.id ?? null, name: s.name.trim(), values: s.values })),
-    skus: skus.map((s) => ({
-      id: s.id ?? null,
-      spec_values: s.spec_values,
-      price: s.price.trim(),
-      original_price: s.original_price.trim(),
-      stock: s.stock.trim(),
-      unlimited_stock: s.unlimited_stock,
-      image_url: s.image_url,
-      sku_code: s.sku_code.trim(),
-      is_active: s.is_active,
-    })),
+/** 按规格维度取值组合生成 SKU 行，并保留相同组合下已填写的价格 / 库存 / id */
+function buildSkuRows(dims: { name: string; values: string[] }[], prev: SkuRow[]): SkuRow[] {
+  if (dims.length === 0) {
+    const base =
+      prev.find((r) => Object.keys(r.spec_values).length === 0) ?? newSkuRow({});
+    return [{ ...base, spec_values: {} }];
+  }
+  let combos: Record<string, string>[] = [{}];
+  for (const d of dims) {
+    const next: Record<string, string>[] = [];
+    for (const c of combos) {
+      for (const v of d.values) next.push({ ...c, [d.name]: v });
+    }
+    combos = next;
+  }
+  return combos.slice(0, 100).map((combo) => {
+    const found = prev.find((r) => sameSpecValues(r.spec_values, combo));
+    return found ? { ...found, spec_values: { ...combo } } : newSkuRow(combo);
   });
 }
 
-function allowedImage(file: File): string | null {
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return "仅支持 JPG / PNG / WEBP 图片";
-  if (file.size > 5 * 1024 * 1024) return "图片不能超过 5 MB";
-  return null;
+function detailMsgs(err: ApiError): string[] {
+  if (!Array.isArray(err.details)) return [];
+  return err.details
+    .map((d) => {
+      if (d && typeof d === "object") {
+        const rec = d as Record<string, unknown>;
+        return String(rec.msg ?? "");
+      }
+      return "";
+    })
+    .filter(Boolean);
 }
 
-const IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
-
-// ---------------------------------------------------------------------------
-// SKU 图上传单元格
-// ---------------------------------------------------------------------------
-function SkuImageCell({ value, onChange }: { value: string; onChange: (url: string) => void }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-
-  const pick = async (file: File) => {
-    const msg = allowedImage(file);
-    if (msg) {
-      toast.error(msg);
-      return;
-    }
-    setUploading(true);
-    try {
-      const res = await adminOpsApi.uploadImage(file);
-      onChange(res.url);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "上传失败");
-    } finally {
-      setUploading(false);
-      if (inputRef.current) inputRef.current.value = "";
-    }
-  };
-
-  return (
-    <div className="relative h-10 w-10 shrink-0">
-      {value ? (
-        <>
-          <ImageWithFallback src={value} alt="SKU 图" className="h-10 w-10 rounded-lg border border-line" />
-          <button
-            type="button"
-            title="更换图片"
-            className="absolute inset-0 rounded-lg"
-            onClick={() => inputRef.current?.click()}
-          />
-          <button
-            type="button"
-            title="清除图片"
-            className="absolute -right-1.5 -top-1.5 rounded-full border border-line bg-white p-0.5 text-danger shadow-sm"
-            onClick={() => onChange("")}
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </>
-      ) : (
-        <button
-          type="button"
-          title="上传 SKU 图（选填）"
-          className="flex h-10 w-10 items-center justify-center rounded-lg border border-dashed border-line bg-page text-ink-muted hover:border-brand hover:text-brand"
-          onClick={() => inputRef.current?.click()}
-          disabled={uploading}
-        >
-          {uploading ? <Spinner className="h-4 w-4" /> : <ImagePlus className="h-4 w-4" />}
-        </button>
-      )}
-      {uploading && value && (
-        <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/40 text-white">
-          <Spinner className="h-4 w-4" />
-        </div>
-      )}
-      <input
-        ref={inputRef}
-        type="file"
-        accept={IMAGE_ACCEPT}
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) void pick(f);
-        }}
-      />
-    </div>
-  );
+function addDaysLocal(dateStr: string, days: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + days);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
 }
 
-// ---------------------------------------------------------------------------
-// 页面
-// ---------------------------------------------------------------------------
+function localDateOfIso(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export function ProductEditPage() {
-  const { id: idParam } = useParams<{ id: string }>();
-  const isEdit = !!idParam;
+  const { id } = useParams<{ id: string }>();
+  const isNew = !id;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const [form, setForm] = useState<ProductForm>(EMPTY_FORM);
-  const [specs, setSpecs] = useState<SpecDraft[]>([]);
-  const [skus, setSkus] = useState<SkuDraft[]>(() => [blankSku({}, "", "0")]);
-  const [hiddenCombos, setHiddenCombos] = useState<Set<string>>(new Set());
-  const [productStatus, setProductStatus] = useState<ProductStatus>("draft");
-  const [meta, setMeta] = useState<{ updated_at: string | null; published_at: string | null }>({
-    updated_at: null,
-    published_at: null,
-  });
-  const [baseline, setBaseline] = useState<string>(() => serializeDraft(EMPTY_FORM, [], [blankSku({}, "", "0")]));
-  const [loaded, setLoaded] = useState(!isEdit);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState<null | "draft" | "publish" | "save">(null);
-  const [statusBusy, setStatusBusy] = useState(false);
-  const [pendingStatus, setPendingStatus] = useState<"on_sale" | "off_sale" | null>(null);
-  const [removeSpecIdx, setRemoveSpecIdx] = useState<number | null>(null);
-  const [leaveOpen, setLeaveOpen] = useState(false);
-
-  const [batchPrice, setBatchPrice] = useState("");
-  const [batchStock, setBatchStock] = useState("");
-  const [batchUnlimited, setBatchUnlimited] = useState<"keep" | "on" | "off">("keep");
-
-  const initializedRef = useRef<string | null>(null);
-  const originalShipAtRef = useRef<string | null>(null);
-  const skipBlockRef = useRef(false);
-
-  const basicRef = useRef<HTMLDivElement>(null);
-  const imagesRef = useRef<HTMLDivElement>(null);
-  const descRef = useRef<HTMLDivElement>(null);
-  const skuRef = useRef<HTMLDivElement>(null);
-  const displayRef = useRef<HTMLDivElement>(null);
-
-  // ------------------------------ 数据加载 ------------------------------
   const productQuery = useQuery({
-    queryKey: ["admin-product", idParam],
-    queryFn: () => adminProductApi.get(idParam as string),
-    enabled: isEdit,
+    queryKey: ["admin", "product", id],
+    queryFn: () => adminProductApi.get(id as string),
+    enabled: !isNew,
     retry: false,
   });
+  const categoriesQuery = useQuery({
+    queryKey: ["admin", "categories"],
+    queryFn: adminCatalogApi.categories,
+  });
 
-  const { data: categories } = useQuery({ queryKey: ["admin-categories"], queryFn: adminCatalogApi.categories });
-  const { data: ips } = useQuery({ queryKey: ["admin-ips"], queryFn: () => adminCatalogApi.ips() });
-  const { data: tags } = useQuery({ queryKey: ["admin-tags"], queryFn: adminCatalogApi.tags });
+  // ------------------------------ 表单状态 ------------------------------
+  const [title, setTitle] = useState("");
+  const [subtitle, setSubtitle] = useState("");
+  const [studioName, setStudioName] = useState("");
+  const [productType, setProductType] = useState<ProductType>("doujin");
+  const [saleMode, setSaleMode] = useState<SaleMode>("in_stock");
+  const [categoryId, setCategoryId] = useState<number | undefined>(undefined);
+  const [images, setImages] = useState<string[]>([]);
+  const [description, setDescription] = useState("");
+  const [purchaseNotice, setPurchaseNotice] = useState("");
+  const [presaleEndAt, setPresaleEndAt] = useState("");
+  const [estimatedShipAt, setEstimatedShipAt] = useState("");
+  const [origShipAt, setOrigShipAt] = useState("");
+  const [specs, setSpecs] = useState<SpecRow[]>([]);
+  const [skus, setSkus] = useState<SkuRow[]>([newSkuRow()]);
+  const [status, setStatus] = useState<ProductStatus>("draft");
+  const [meta, setMeta] = useState<{
+    created_at: string;
+    updated_at: string;
+    published_at: string | null;
+  }>({ created_at: "", updated_at: "", published_at: null });
 
-  const applyProduct = (p: AdminProductDetail) => {
-    const nextForm: ProductForm = {
-      title: p.title,
-      subtitle: p.subtitle ?? "",
-      product_type: p.product_type,
-      sale_mode: p.sale_mode,
-      category_id: String(p.category?.id ?? ""),
-      ip_id: p.ip ? String(p.ip.id) : "",
-      character_id: p.character ? String(p.character.id) : "",
-      studio_name: p.studio_name ?? "",
-      images: [...p.images],
-      description: p.description ?? "",
-      purchase_notice: p.purchase_notice ?? "",
-      estimated_ship_at: p.estimated_ship_at ?? "",
-      is_featured: p.is_featured,
-      sort_weight: String(p.sort_weight ?? 0),
-      tag_ids: p.tags.map((t) => t.id),
-    };
-    const nextSpecs: SpecDraft[] = [...p.specs]
-      .sort((a, b) => a.sort_order - b.sort_order)
-      .map((s) => ({ id: s.id, name: s.name, values: [...s.values], input: "" }));
-    const combos =
-      nextSpecs.length > 0 && nextSpecs.every((s) => s.values.length > 0)
-        ? cartesian(nextSpecs.map((s) => s.values))
-        : [[]];
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [banner, setBanner] = useState<{ title: string; messages: string[] } | null>(null);
+  const [saving, setSaving] = useState<"publish" | "draft" | null>(null);
+  const [uploading, setUploading] = useState(false);
 
-    const byKey = new Map<string, SkuAdmin>();
-    for (const sku of p.skus) {
-      const vals = nextSpecs.map((s) => sku.spec_values[s.name]);
-      if (vals.some((v) => v === undefined)) continue;
-      const key = JSON.stringify(vals);
-      const prev = byKey.get(key);
-      if (!prev || (!prev.is_active && sku.is_active)) byKey.set(key, sku);
-    }
+  const [specEditorOpen, setSpecEditorOpen] = useState(false);
+  const [specDraft, setSpecDraft] = useState<SpecRow[]>([]);
+  const [specEditorError, setSpecEditorError] = useState<string | null>(null);
 
-    const nextSkus: SkuDraft[] = combos.map((vals) => {
-      const key = JSON.stringify(vals);
-      const found = byKey.get(key);
-      const spec_values = Object.fromEntries(nextSpecs.map((s, i) => [s.name, vals[i]]));
-      if (!found) return blankSku(spec_values, "", "0");
-      return {
-        key: `db-${found.id}`,
-        id: found.id,
-        spec_values,
-        price: fenToYuanInput(found.price),
-        original_price: found.original_price != null ? fenToYuanInput(found.original_price) : "",
-        stock: String(found.stock),
-        unlimited_stock: found.unlimited_stock,
-        image_url: found.image_url ?? "",
-        sku_code: found.sku_code ?? "",
-        is_active: found.is_active,
-      };
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const hydratedRef = useRef<string | null>(null);
+
+  const clearError = (...keys: string[]) => {
+    setErrors((prev) => {
+      if (!keys.some((k) => k in prev)) return prev;
+      const next = { ...prev };
+      for (const k of keys) delete next[k];
+      return next;
     });
-    if (nextSkus.length === 0) nextSkus.push(blankSku({}, "", "0"));
-
-    originalShipAtRef.current = p.estimated_ship_at ?? null;
-    setForm(nextForm);
-    setSpecs(nextSpecs);
-    setSkus(nextSkus);
-    setHiddenCombos(new Set());
-    setProductStatus(p.status);
-    setMeta({ updated_at: p.updated_at, published_at: p.published_at });
-    setBaseline(serializeDraft(nextForm, nextSpecs, nextSkus));
-    setErrors({});
-    setLoaded(true);
+  };
+  const clearSkuErrors = () => {
+    setErrors((prev) => {
+      const keys = Object.keys(prev).filter((k) => k === "skus" || k.startsWith("skus."));
+      if (keys.length === 0) return prev;
+      const next = { ...prev };
+      for (const k of keys) delete next[k];
+      return next;
+    });
   };
 
+  const applyProduct = (p: AdminProductDetail) => {
+    setTitle(p.title);
+    setSubtitle(p.subtitle ?? "");
+    setStudioName(p.studio_name ?? "");
+    setProductType(p.product_type);
+    setSaleMode(p.sale_mode);
+    setCategoryId(p.category?.id);
+    setImages(p.images ?? []);
+    setDescription(p.description ?? "");
+    setPurchaseNotice(p.purchase_notice ?? "");
+    setPresaleEndAt(p.presale_end_at ? localInputOfIso(p.presale_end_at) : "");
+    setEstimatedShipAt(p.estimated_ship_at ?? "");
+    setOrigShipAt(p.estimated_ship_at ?? "");
+    setSpecs(
+      (p.specs ?? []).map((s, i) => ({
+        key: uid("spec"),
+        name: s.name,
+        valuesText: s.values.join(" / "),
+        sortOrder: s.sort_order ?? i,
+      })),
+    );
+    setSkus(
+      (p.skus ?? []).map((sku) => ({
+        key: uid("sku"),
+        id: sku.id,
+        spec_values: { ...sku.spec_values },
+        price: fenToYuanInput(sku.price),
+        original_price: sku.original_price != null ? fenToYuanInput(sku.original_price) : "",
+        stock: String(sku.stock ?? 0),
+        unlimited_stock: !!sku.unlimited_stock,
+        image_url: sku.image_url,
+        sku_code: sku.sku_code,
+        is_active: sku.is_active ?? true,
+      })),
+    );
+    setStatus(p.status);
+    setMeta({
+      created_at: p.created_at,
+      updated_at: p.updated_at,
+      published_at: p.published_at,
+    });
+    setSpecEditorOpen(false);
+    setSpecEditorError(null);
+  };
+
+  const resetForm = () => {
+    setTitle("");
+    setSubtitle("");
+    setStudioName("");
+    setProductType("doujin");
+    setSaleMode("in_stock");
+    setCategoryId(undefined);
+    setImages([]);
+    setDescription("");
+    setPurchaseNotice("");
+    setPresaleEndAt("");
+    setEstimatedShipAt("");
+    setOrigShipAt("");
+    setSpecs([]);
+    setSkus([newSkuRow()]);
+    setStatus("draft");
+    setMeta({ created_at: "", updated_at: "", published_at: null });
+    setErrors({});
+    setBanner(null);
+    setSpecEditorOpen(false);
+    setSpecEditorError(null);
+  };
+
+  // 首次加载 / 刷新后填充表单
   useEffect(() => {
     const p = productQuery.data;
     if (!p) return;
-    if (initializedRef.current === String(p.id)) return;
-    initializedRef.current = String(p.id);
+    const key = `${p.id}:${p.updated_at}`;
+    if (hydratedRef.current === key) return;
+    hydratedRef.current = key;
     applyProduct(p);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productQuery.data]);
 
-  const snapshot = useMemo(() => serializeDraft(form, specs, skus), [form, specs, skus]);
-  const dirty = loaded && snapshot !== baseline;
-
-  // 离开页面确认
+  // 从编辑页切换到新增页时重置
   useEffect(() => {
-    if (!dirty) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
-  }, [dirty]);
+    if (isNew) {
+      hydratedRef.current = null;
+      resetForm();
+    }
+  }, [isNew]);
 
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      dirty && !skipBlockRef.current && currentLocation.pathname !== nextLocation.pathname,
-  );
-  useEffect(() => {
-    if (blocker.state === "blocked") setLeaveOpen(true);
-  }, [blocker.state]);
-
-  // ------------------------------ 派生数据 ------------------------------
+  // ------------------------------ 分类选项 ------------------------------
   const categoryOptions = useMemo(() => {
-    const list = categories ?? [];
-    const tops = list.filter((c) => c.parent_id === null).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
-    const opts: { id: number; label: string; inactive: boolean }[] = [];
+    const all = categoriesQuery.data ?? [];
+    const tops = all
+      .filter((c) => c.parent_id === null)
+      .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    const opts: { value: number; label: string }[] = [];
     const used = new Set<number>();
-    for (const t of tops) {
-      opts.push({ id: t.id, label: t.name, inactive: !t.is_active });
-      used.add(t.id);
-      const children = list
-        .filter((c) => c.parent_id === t.id)
+    for (const top of tops) {
+      const children = all
+        .filter((c) => c.parent_id === top.id)
         .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
-      for (const ch of children) {
-        const parentInactive = !t.is_active;
-        opts.push({
-          id: ch.id,
-          label: `　└ ${ch.name}${ch.is_active ? "" : "（已停用）"}${parentInactive ? "（上级已停用）" : ""}`,
-          inactive: !ch.is_active || parentInactive,
-        });
-        used.add(ch.id);
+      if (children.length === 0) {
+        opts.push({ value: top.id, label: `${top.name}${top.is_active ? "" : "（已停用）"}` });
+        used.add(top.id);
+      } else {
+        for (const ch of children) {
+          opts.push({
+            value: ch.id,
+            label: `${top.name} / ${ch.name}${ch.is_active ? "" : "（已停用）"}`,
+          });
+          used.add(ch.id);
+        }
       }
     }
-    for (const c of list) {
-      if (!used.has(c.id)) opts.push({ id: c.id, label: c.name, inactive: !c.is_active });
+    for (const c of all) {
+      if (!used.has(c.id)) {
+        opts.push({ value: c.id, label: `${c.name}${c.is_active ? "" : "（已停用）"}` });
+      }
+    }
+    if (categoryId != null && !opts.some((o) => o.value === categoryId)) {
+      const current = all.find((c) => c.id === categoryId);
+      if (current) opts.push({ value: current.id, label: `${current.name}（当前分类）` });
     }
     return opts;
-  }, [categories]);
+  }, [categoriesQuery.data, categoryId]);
 
-  const selectedCategory = useMemo(
-    () => (categories ?? []).find((c) => String(c.id) === form.category_id) ?? null,
-    [categories, form.category_id],
+  const selectedCategoryName =
+    categoryOptions.find((o) => o.value === categoryId)?.label ?? "";
+
+  const parsedSpecs = useMemo(
+    () =>
+      specs
+        .map((s) => ({ name: s.name.trim(), values: parseValues(s.valuesText) }))
+        .filter((s) => s.name.length > 0),
+    [specs],
   );
 
-  const selectedIp = useMemo(
-    () => (ips ?? []).find((ip) => String(ip.id) === form.ip_id) ?? null,
-    [ips, form.ip_id],
-  );
-
-  const characterOptions = useMemo(() => {
-    const list = selectedIp?.characters ?? [];
-    return list.filter((c) => c.is_active || String(c.id) === form.character_id);
-  }, [selectedIp, form.character_id]);
-
-  const activeSkuCount = skus.filter((s) => s.is_active).length;
-  const checklist = [
-    { label: "已填写商品标题与所属分类", ok: !!form.title.trim() && !!form.category_id },
-    { label: "至少上传 1 张商品图", ok: form.images.length > 0 },
-    { label: "已生成至少 1 个 SKU", ok: skus.length > 0 },
-    { label: "至少 1 个启用的 SKU 且价格有效", ok: skus.some((s) => s.is_active && (yuanToFen(s.price) ?? 0) > 0) },
-    {
-      label: "预售商品已填写预计发货日期",
-      ok: form.sale_mode !== "presale" || !!form.estimated_ship_at,
-    },
-  ];
-  const canPublishNow = checklist.every((c) => c.ok);
-
-  // ------------------------------ 规格与 SKU 联动 ------------------------------
-  const applySpecs = (nextSpecs: SpecDraft[], nextRows: SkuDraft[]) => {
-    const trimmed = nextSpecs.map((s) => ({ ...s, name: s.name.trim() }));
-    if (trimmed.length === 0) {
-      const first = nextRows[0];
-      const single: SkuDraft = first ? { ...first, spec_values: {} } : blankSku({}, "", "0");
-      setSpecs([]);
-      setSkus([single]);
-      setHiddenCombos(new Set());
-      return;
-    }
-    const names = trimmed.map((s) => s.name);
-    const complete =
-      names.every((n) => n.length > 0) &&
-      trimmed.every((s) => s.values.length > 0) &&
-      new Set(names).size === names.length;
-    setSpecs(nextSpecs);
-    if (!complete) return;
-
-    const allCombos = cartesian(trimmed.map((s) => s.values));
-    const combos = allCombos.filter((vals) => !hiddenCombos.has(JSON.stringify(vals)));
-    const pool = new Map<string, SkuDraft>();
-    for (const r of nextRows) {
-      const key = JSON.stringify(
-        trimmed.map((s) => r.spec_values[s.name] ?? (s.legacyName ? (r.spec_values[s.legacyName] ?? "") : "")),
-      );
-      if (!pool.has(key)) pool.set(key, r);
-    }
-    const basePrice = nextRows.find((r) => r.price.trim() !== "")?.price ?? "";
-    const baseStock = nextRows.find((r) => r.stock.trim() !== "")?.stock ?? "0";
-    const out = combos.map((vals) => {
-      const key = JSON.stringify(vals);
-      const found = pool.get(key);
-      const spec_values = Object.fromEntries(names.map((n, i) => [n, vals[i]]));
-      if (found) return { ...found, spec_values };
-      return blankSku(spec_values, basePrice, baseStock);
-    });
-    setSkus(out.length > 0 ? out : [blankSku(Object.fromEntries(names.map((n, i) => [n, allCombos[0]?.[i] ?? ""])), basePrice, baseStock)]);
-
-    if (hiddenCombos.size > 0) {
-      const valid = new Set(allCombos.map((v) => JSON.stringify(v)));
-      setHiddenCombos(new Set([...hiddenCombos].filter((k) => valid.has(k))));
-    }
-  };
-
-  const addSpec = () => {
-    if (specs.length >= 2) {
-      toast.info("最多添加 2 个规格维度");
-      return;
-    }
-    applySpecs([...specs, { id: null, name: "", values: [], input: "" }], skus);
-  };
-
-  const renameSpec = (idx: number, rawName: string) => {
-    const spec = specs[idx];
-    const prevName = spec.name.trim();
-    const newName = rawName.trim();
-    const nameTaken = newName !== "" && specs.some((s, i) => i !== idx && s.name.trim() === newName);
-    let nextRows = skus;
-    let legacyName = spec.legacyName;
-    if (newName === "") {
-      legacyName = prevName || spec.legacyName;
-    } else if (!nameTaken && prevName !== newName) {
-      const source = prevName || spec.legacyName || "";
-      if (source) {
-        nextRows = skus.map((r) => {
-          if (!(source in r.spec_values)) return r;
-          const rec = { ...r.spec_values };
-          const v = rec[source];
-          delete rec[source];
-          rec[newName] = v;
-          return { ...r, spec_values: rec };
-        });
+  // ------------------------------ 图片上传 ------------------------------
+  const onPickFiles = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (files.length === 0) return;
+    clearError("images");
+    setUploading(true);
+    try {
+      const next = [...images];
+      for (const file of files) {
+        if (next.length >= 10) {
+          adminMsg.warning("商品图片最多 10 张");
+          break;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          adminMsg.error(`「${file.name}」超过 5 MB，请压缩后再上传`);
+          continue;
+        }
+        try {
+          const res = await adminOpsApi.uploadImage(file);
+          if (!next.includes(res.url)) {
+            next.push(res.url);
+            setImages([...next]);
+          }
+        } catch (err) {
+          adminMsg.error(errorText(err, `「${file.name}」上传失败`));
+        }
       }
-      legacyName = undefined;
+    } finally {
+      setUploading(false);
     }
-    const nextSpecs = specs.map((s, i) => (i === idx ? { ...s, name: rawName, legacyName } : s));
-    applySpecs(nextSpecs, nextRows);
   };
 
-  const addSpecValue = (idx: number) => {
-    const spec = specs[idx];
-    if (!spec.name.trim()) {
-      toast.error("请先填写规格维度名称");
-      return;
-    }
-    const value = spec.input.trim();
-    if (!value) return;
-    if (value.length > 20) {
-      toast.error("规格值最多 20 个字");
-      return;
-    }
-    if (spec.values.includes(value)) {
-      toast.error("该规格值已存在");
-      return;
-    }
-    if (spec.values.length >= 10) {
-      toast.error("每个规格维度最多 10 个规格值");
-      return;
-    }
-    const nextSpecs = specs.map((s, i) => (i === idx ? { ...s, values: [...s.values, value], input: "" } : s));
-    applySpecs(nextSpecs, skus);
-  };
-
-  const removeSpecValue = (idx: number, value: string) => {
-    const nextSpecs = specs.map((s, i) => (i === idx ? { ...s, values: s.values.filter((v) => v !== value) } : s));
-    applySpecs(nextSpecs, skus);
-  };
-
-  const confirmRemoveSpec = () => {
-    if (removeSpecIdx === null) return;
-    const spec = specs[removeSpecIdx];
-    const key1 = spec.name.trim();
-    const key2 = spec.legacyName;
-    const nextRows = skus.map((r) => {
-      const rec = { ...r.spec_values };
-      if (key1) delete rec[key1];
-      if (key2) delete rec[key2];
-      return { ...r, spec_values: rec };
+  const setCover = (idx: number) => {
+    if (idx <= 0) return;
+    setImages((prev) => {
+      const next = [...prev];
+      const [pick] = next.splice(idx, 1);
+      next.unshift(pick);
+      return next;
     });
-    applySpecs(
-      specs.filter((_, i) => i !== removeSpecIdx),
-      nextRows,
-    );
-    setRemoveSpecIdx(null);
   };
 
-  const updateSku = (idx: number, patch: Partial<SkuDraft>) => {
-    setSkus((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+  const removeImage = (idx: number) => {
+    setImages((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const removeSkuRow = (idx: number) => {
-    if (skus.length <= 1) {
-      toast.info("至少保留 1 个 SKU");
+  // ------------------------------ 规格编辑器 ------------------------------
+  const openSpecEditor = () => {
+    setSpecDraft(specs.map((s) => ({ ...s })));
+    setSpecEditorError(null);
+    setSpecEditorOpen(true);
+  };
+
+  const addSpecDraftRow = () => {
+    setSpecDraft((prev) => {
+      if (prev.length >= 2) return prev;
+      return [
+        ...prev,
+        { key: uid("spec"), name: "", valuesText: "", sortOrder: prev.length },
+      ];
+    });
+  };
+
+  const applySpecs = () => {
+    if (specDraft.length > 2) {
+      setSpecEditorError("最多只能配置 2 个规格维度");
       return;
     }
-    const row = skus[idx];
-    if (specs.length > 0) {
-      const vals = specs.map((s) => {
-        const n = s.name.trim();
-        return row.spec_values[n] ?? (s.legacyName ? row.spec_values[s.legacyName] : undefined);
-      });
-      if (vals.every((v) => v !== undefined)) {
-        const k = JSON.stringify(vals);
-        setHiddenCombos((prev) => new Set(prev).add(k));
-      }
-    }
-    setSkus((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  const applyBatch = () => {
-    if (!batchPrice.trim() && !batchStock.trim() && batchUnlimited === "keep") {
-      toast.info("请填写要批量应用的价格、库存或不限库存");
-      return;
-    }
-    let priceFen: number | null = null;
-    if (batchPrice.trim()) {
-      priceFen = yuanToFen(batchPrice);
-      if (priceFen === null || priceFen < 1 || priceFen > 9_999_999) {
-        toast.error("批量价格需为 0.01–99999.99 元，最多两位小数");
+    const dims: { name: string; values: string[] }[] = [];
+    for (const row of specDraft) {
+      const name = row.name.trim();
+      const values = parseValues(row.valuesText);
+      if (!name) {
+        setSpecEditorError("请填写规格维度名称");
         return;
       }
-    }
-    let stockNum: number | null = null;
-    if (batchStock.trim()) {
-      stockNum = Number(batchStock.trim());
-      if (!Number.isInteger(stockNum) || stockNum < 0 || stockNum > 999_999) {
-        toast.error("批量库存需为 0–999999 的整数");
+      if (name.length > 20) {
+        setSpecEditorError(`规格维度「${name}」名称最多 20 个字`);
         return;
       }
+      if (values.length === 0) {
+        setSpecEditorError(`规格维度「${name}」至少需要 1 个取值`);
+        return;
+      }
+      if (values.length > 10) {
+        setSpecEditorError(`规格维度「${name}」最多 10 个取值`);
+        return;
+      }
+      if (new Set(values).size !== values.length) {
+        setSpecEditorError(`规格维度「${name}」的取值不能重复`);
+        return;
+      }
+      if (dims.some((d) => d.name === name)) {
+        setSpecEditorError("规格维度名称不能重复");
+        return;
+      }
+      dims.push({ name, values });
     }
-    setSkus((prev) =>
-      prev.map((s) => ({
-        ...s,
-        price: priceFen !== null ? fenToYuanInput(priceFen) : s.price,
-        stock: stockNum !== null ? String(stockNum) : s.stock,
-        unlimited_stock: batchUnlimited === "on" ? true : batchUnlimited === "off" ? false : s.unlimited_stock,
+    let count = 1;
+    for (const d of dims) count *= d.values.length;
+    if (count > 100) {
+      setSpecEditorError(`规格组合共 ${count} 个，超过 100 个上限，请减少取值`);
+      return;
+    }
+    setSpecs(
+      specDraft.map((r, i) => ({
+        key: r.key,
+        name: r.name.trim(),
+        valuesText: parseValues(r.valuesText).join(" / "),
+        sortOrder: i,
       })),
     );
-    toast.success("已批量应用到全部 SKU");
+    setSkus((prev) => buildSkuRows(dims, prev));
+    clearError("specs");
+    clearSkuErrors();
+    setSpecEditorError(null);
+    setSpecEditorOpen(false);
   };
 
-  // ------------------------------ 校验与保存 ------------------------------
-  const validate = (publish: boolean): Record<string, string> => {
+  const skuLabel = (row: SkuRow): string => {
+    if (parsedSpecs.length === 0) return "默认规格";
+    return parsedSpecs.map((d) => row.spec_values[d.name] ?? "—").join(" / ");
+  };
+
+  const patchSku = (key: string, patch: Partial<SkuRow>) => {
+    setSkus((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+    clearSkuErrors();
+  };
+
+  const removeSku = (key: string) => {
+    setSkus((prev) => (prev.length <= 1 ? prev : prev.filter((r) => r.key !== key)));
+    clearSkuErrors();
+  };
+
+  // ------------------------------ 校验与提交 ------------------------------
+  const buildPayload = (
+    publish: boolean,
+  ): { payload: ProductUpsertInput | null; fe: Record<string, string>; msgs: string[] } => {
     const fe: Record<string, string> = {};
-    if (!form.title.trim()) fe.title = "请填写商品标题";
-    else if (form.title.trim().length > 60) fe.title = "标题最多 60 个字";
-    if (form.subtitle.trim().length > 100) fe.subtitle = "副标题最多 100 个字";
-    if (form.studio_name.trim().length > 50) fe.studio_name = "社团 / 画师最多 50 个字";
-    if (!form.category_id) fe.category_id = "请选择所属分类";
-    else if (selectedCategory && !selectedCategory.is_active && (publish || productStatus === "on_sale")) {
-      fe.category_id = "所属分类已停用，请先启用分类";
-    }
-    if (form.character_id && !form.ip_id) fe.character_id = "选择角色前需先选择所属 IP";
-    if (form.description.length > 20000) fe.description = "商品描述最多 20000 字";
-    if (form.purchase_notice.length > 2000) fe.purchase_notice = "购买须知最多 2000 字";
-    const weight = Number(form.sort_weight);
-    if (!form.sort_weight.trim() || !Number.isInteger(weight) || weight < 0 || weight > 9999) {
-      fe.sort_weight = "排序权重需为 0–9999 的整数";
-    }
-    if (form.images.length > 10) fe.images = "最多上传 10 张图片";
-    if ((publish || productStatus === "on_sale") && form.images.length === 0) {
-      fe.images = "上架商品至少需要 1 张商品图";
-    }
-    if (form.sale_mode === "presale") {
-      if (!form.estimated_ship_at) {
-        fe.estimated_ship_at = "预售商品必须填写预计发货日期";
-      } else {
-        const minDate = todayLocal(1);
-        const unchanged = isEdit && originalShipAtRef.current !== null && form.estimated_ship_at === originalShipAtRef.current;
-        if (!unchanged && form.estimated_ship_at < minDate) {
-          fe.estimated_ship_at = "预计发货日期不能早于明天";
-        }
+    const msgs: string[] = [];
+    const fail = (field: string, msg: string) => {
+      if (!fe[field]) {
+        fe[field] = msg;
+        msgs.push(msg);
       }
-    }
-
-    if (specs.length > 2) fe.specs = "最多添加 2 个规格维度";
-    const specNames: string[] = [];
-    specs.forEach((s, i) => {
-      const name = s.name.trim();
-      if (!name) fe[`specs.${i}.name`] = "请填写规格维度名称";
-      else if (name.length > 20) fe[`specs.${i}.name`] = "维度名称最多 20 个字";
-      else if (specNames.includes(name)) fe[`specs.${i}.name`] = "规格维度名称不能重复";
-      else specNames.push(name);
-      if (s.values.length === 0) fe[`specs.${i}.values`] = "请至少添加 1 个规格值";
-      else if (s.values.length > 10) fe[`specs.${i}.values`] = "每个维度最多 10 个规格值";
-      else if (s.values.some((v) => !v.trim() || v.length > 20)) fe[`specs.${i}.values`] = "规格值需为 1–20 个字";
-    });
-
-    if (skus.length === 0) fe.skus = "至少需要 1 个 SKU";
-    else if (skus.length > 100) fe.skus = "SKU 数量不能超过 100 个";
-    const seen = new Set<string>();
-    skus.forEach((s, i) => {
-      const priceFen = yuanToFen(s.price);
-      if (s.price.trim() === "") fe[`skus.${i}.price`] = "请填写价格";
-      else if (priceFen === null || priceFen < 1 || priceFen > 9_999_999) {
-        fe[`skus.${i}.price`] = "价格需为 0.01–99999.99 元";
-      }
-      const origRaw = s.original_price.trim();
-      if (origRaw) {
-        const origFen = yuanToFen(origRaw);
-        if (origFen === null || origFen < 1 || origFen > 99_999_999) {
-          fe[`skus.${i}.original_price`] = "划线价格式不正确";
-        } else if (priceFen !== null && origFen <= priceFen) {
-          fe[`skus.${i}.original_price`] = "划线价需高于价格";
-        }
-      }
-      const stockRaw = s.stock.trim();
-      const stockNum = Number(stockRaw);
-      if (stockRaw === "" || !Number.isInteger(stockNum) || stockNum < 0 || stockNum > 999_999) {
-        fe[`skus.${i}.stock`] = "库存需为 0–999999 的整数";
-      }
-      if (s.sku_code.trim().length > 50) fe[`skus.${i}.sku_code`] = "商家编码最多 50 个字";
-      if (specs.length > 0) {
-        const vals = specs.map((sp) => s.spec_values[sp.name.trim()] ?? "");
-        if (vals.some((v) => !v)) {
-          fe[`skus.${i}.spec_values`] = "规格组合不完整";
-        } else {
-          const combo = vals.join("|");
-          if (seen.has(combo)) fe[`skus.${i}.spec_values`] = "规格组合重复";
-          seen.add(combo);
-        }
-      }
-    });
-    if ((publish || productStatus === "on_sale") && !skus.some((s) => s.is_active)) {
-      fe.skus = fe.skus ?? "上架至少需要 1 个启用的 SKU";
-    }
-    if (form.tag_ids.length > 20) fe.tags = "最多选择 20 个标签";
-    return fe;
-  };
-
-  const scrollToError = (errs: Record<string, string>) => {
-    const keys = Object.keys(errs);
-    if (keys.length === 0) return;
-    const sectionOf = (k: string) => {
-      if (k === "images") return imagesRef;
-      if (k === "description" || k === "purchase_notice") return descRef;
-      if (k === "specs" || k.startsWith("specs.") || k === "skus" || k.startsWith("skus.")) return skuRef;
-      if (k === "is_featured" || k === "sort_weight" || k === "tags") return displayRef;
-      return basicRef;
     };
-    const order = [basicRef, imagesRef, descRef, skuRef, displayRef];
-    const target = order.find((r) => keys.some((k) => sectionOf(k) === r));
-    target?.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
 
-  const handleApiError = (e: unknown) => {
-    if (e instanceof ApiError) {
-      const fe: Record<string, string> = {};
-      if (Array.isArray(e.details)) {
-        for (const item of e.details) {
-          if (item && typeof item === "object") {
-            const rec = item as Record<string, unknown>;
-            const raw = String(rec.field ?? rec.key ?? "");
-            const msg = String(rec.msg ?? "");
-            if (!raw || !msg) continue;
-            const field = raw.replace(/^body\./, "");
-            fe[field] = fe[field] ? `${fe[field]}；${msg}` : msg;
+    const t = title.trim();
+    if (!t) fail("title", "请填写商品标题");
+    else if (t.length > 60) fail("title", "商品标题最多 60 个字");
+    if (subtitle.trim().length > 100) fail("subtitle", "副标题最多 100 个字");
+    if (studioName.trim().length > 50) fail("studio_name", "所属社团最多 50 个字");
+    if (categoryId == null) fail("category_id", "请选择所属分类");
+    if (images.length > 10) fail("images", "商品图片最多 10 张");
+    if (description.length > 20000) fail("description", "商品详情最多 20000 字");
+    if (purchaseNotice.length > 1000) fail("purchase_notice", "购买须知最多 1000 字");
+
+    if (saleMode === "presale") {
+      const cutoffIso = presaleEndAt ? localInputToIso(presaleEndAt) : null;
+      if (!cutoffIso) {
+        fail("presale_end_at", "请填写截单时间");
+      } else {
+        if (isNew && new Date(cutoffIso).getTime() <= Date.now()) {
+          fail("presale_end_at", "截单时间必须晚于当前时间");
+        }
+        if (estimatedShipAt) {
+          const minShip = addDaysLocal(localDateOfIso(cutoffIso), 1);
+          if (estimatedShipAt < minShip) {
+            fail("estimated_ship_at", "预计发货日期不能早于截单日次日");
           }
         }
       }
-      if (Object.keys(fe).length > 0) {
-        setErrors(fe);
-        scrollToError(fe);
-        toast.error(e.message || "保存失败，请检查表单");
-      } else {
-        toast.error(e.message || "保存失败，请稍后重试");
+      if (!estimatedShipAt) {
+        fail("estimated_ship_at", "预售商品必须填写预计发货日期");
+      } else if (
+        (isNew || publish || estimatedShipAt !== origShipAt) &&
+        estimatedShipAt < todayLocal(1)
+      ) {
+        fail("estimated_ship_at", "预计发货日期不能早于明天");
       }
-      return;
     }
-    toast.error("保存失败，请稍后重试");
+
+    if (publish) {
+      if (images.length === 0) fail("images", "上架至少需要 1 张商品图");
+      if (!description.trim()) fail("description", "上架需要填写商品详情");
+    }
+
+    // 规格
+    const dims: { name: string; values: string[]; sortOrder: number }[] = [];
+    if (specs.length > 2) fail("specs", "最多只能配置 2 个规格维度");
+    for (const s of specs) {
+      const name = s.name.trim();
+      const values = parseValues(s.valuesText);
+      if (!name) {
+        fail("specs", "规格维度名称不能为空");
+        continue;
+      }
+      if (name.length > 20) fail("specs", `规格维度「${name}」名称最多 20 个字`);
+      if (values.length === 0) fail("specs", `规格维度「${name}」至少需要 1 个取值`);
+      if (values.length > 10) fail("specs", `规格维度「${name}」最多 10 个取值`);
+      if (new Set(values).size !== values.length) {
+        fail("specs", `规格维度「${name}」的取值不能重复`);
+      }
+      if (dims.some((d) => d.name === name)) fail("specs", "规格维度名称不能重复");
+      dims.push({ name, values, sortOrder: s.sortOrder });
+    }
+
+    // SKU
+    const skuPricing: { price: number; original_price: number | null; stock: number }[] = [];
+    if (skus.length === 0) fail("skus", "至少需要 1 个 SKU 才能保存");
+    if (skus.length > 100) fail("skus", "SKU 数量最多 100 个");
+    const seenCombos = new Map<string, number>();
+    skus.forEach((row, idx) => {
+      const priceFen = yuanToFen(row.price);
+      if (priceFen === null) {
+        fail(`skus.${idx}.price`, `第 ${idx + 1} 行售价格式不正确（最多两位小数）`);
+      } else if (priceFen < 1) {
+        fail(`skus.${idx}.price`, `第 ${idx + 1} 行售价不能低于 ¥0.01`);
+      } else if (priceFen > 9_999_999) {
+        fail(`skus.${idx}.price`, `第 ${idx + 1} 行售价不能超过 ¥99,999.99`);
+      }
+      let origFen: number | null = null;
+      const origRaw = row.original_price.trim();
+      if (origRaw) {
+        origFen = yuanToFen(origRaw);
+        if (origFen === null) {
+          fail(`skus.${idx}.original_price`, `第 ${idx + 1} 行划线价格式不正确（最多两位小数）`);
+        } else if (origFen > 9_999_999) {
+          fail(`skus.${idx}.original_price`, `第 ${idx + 1} 行划线价不能超过 ¥99,999.99`);
+        } else if (priceFen !== null && origFen <= priceFen) {
+          fail(`skus.${idx}.original_price`, `第 ${idx + 1} 行划线价必须高于售价`);
+        }
+      }
+      let stockNum = 0;
+      if (!row.unlimited_stock) {
+        const stockRaw = row.stock.trim();
+        if (!/^\d+$/.test(stockRaw) || Number(stockRaw) > 999_999) {
+          fail(`skus.${idx}.stock`, `第 ${idx + 1} 行库存需为 0–999999 的整数`);
+        } else {
+          stockNum = Number(stockRaw);
+        }
+      }
+      if (dims.length > 0) {
+        let ok = true;
+        for (const d of dims) {
+          if (!d.name) continue;
+          const val = row.spec_values[d.name];
+          if (!val) {
+            fail(`skus.${idx}.spec_values`, `第 ${idx + 1} 行缺少规格维度「${d.name}」的取值`);
+            ok = false;
+          } else if (!d.values.includes(val)) {
+            fail(
+              `skus.${idx}.spec_values`,
+              `第 ${idx + 1} 行规格值「${val}」不在维度「${d.name}」的取值范围内`,
+            );
+            ok = false;
+          }
+        }
+        if (ok) {
+          const comboKey = dims.map((d) => row.spec_values[d.name]).join("\u0001");
+          const prevIdx = seenCombos.get(comboKey);
+          if (prevIdx !== undefined) {
+            fail(`skus.${idx}.spec_values`, `第 ${idx + 1} 行规格组合与第 ${prevIdx + 1} 行重复`);
+          } else {
+            seenCombos.set(comboKey, idx);
+          }
+        }
+      }
+      skuPricing.push({
+        price: priceFen ?? 0,
+        original_price: origFen,
+        stock: stockNum,
+      });
+    });
+
+    if (msgs.length > 0) return { payload: null, fe, msgs };
+
+    const specPayload: ProductSpecInput[] = dims.map((d) => ({
+      name: d.name,
+      values: d.values,
+      sort_order: d.sortOrder,
+    }));
+    const skuPayload: ProductSkuInput[] = skus.map((row, idx) => {
+      const specValues: Record<string, string> = {};
+      for (const d of dims) specValues[d.name] = row.spec_values[d.name];
+      return {
+        ...(row.id != null ? { id: row.id } : {}),
+        spec_values: specValues,
+        price: skuPricing[idx].price,
+        original_price: skuPricing[idx].original_price,
+        stock: skuPricing[idx].stock,
+        unlimited_stock: row.unlimited_stock,
+        image_url: row.image_url ?? null,
+        sku_code: row.sku_code ?? null,
+        is_active: row.is_active,
+        sort_order: idx,
+      };
+    });
+
+    const payload: ProductUpsertInput = {
+      title: t,
+      subtitle: subtitle.trim() || null,
+      studio_name: studioName.trim() || null,
+      product_type: productType,
+      sale_mode: saleMode,
+      category_id: categoryId as number,
+      images: images.map((url, i) => ({ url, sort_order: i })),
+      description: description.trim() ? description : null,
+      purchase_notice: purchaseNotice.trim() || null,
+      presale_end_at: saleMode === "presale" ? localInputToIso(presaleEndAt) : null,
+      estimated_ship_at:
+        saleMode === "presale" && estimatedShipAt ? estimatedShipAt : null,
+      specs: specPayload,
+      skus: skuPayload,
+    };
+    return { payload, fe, msgs };
   };
 
-  const buildPayload = (status?: "draft" | "on_sale"): ProductUpsertPayload => ({
-    title: form.title.trim(),
-    subtitle: form.subtitle.trim() || null,
-    product_type: form.product_type,
-    sale_mode: form.sale_mode,
-    category_id: Number(form.category_id),
-    ip_id: form.ip_id ? Number(form.ip_id) : null,
-    character_id: form.character_id ? Number(form.character_id) : null,
-    studio_name: form.studio_name.trim() || null,
-    images: form.images.map((url, idx) => ({ url, sort_order: idx })),
-    description: form.description.trim() ? form.description : null,
-    purchase_notice: form.purchase_notice.trim() || null,
-    estimated_ship_at: form.sale_mode === "presale" ? form.estimated_ship_at || null : null,
-    is_featured: form.is_featured,
-    sort_weight: Number(form.sort_weight) || 0,
-    specs: specs.map((s, idx) => ({
-      id: s.id ?? null,
-      name: s.name.trim(),
-      values: s.values,
-      sort_order: idx,
-    })),
-    skus: skus.map((s, idx) => ({
-      id: s.id ?? null,
-      spec_values: s.spec_values,
-      price: yuanToFen(s.price) ?? 0,
-      original_price: s.original_price.trim() ? yuanToFen(s.original_price) : null,
-      stock: Number(s.stock) || 0,
-      unlimited_stock: s.unlimited_stock,
-      image_url: s.image_url || null,
-      sku_code: s.sku_code.trim() || null,
-      is_active: s.is_active,
-      sort_order: idx,
-    })),
-    tag_ids: form.tag_ids,
-    ...(status ? { status } : {}),
-  });
-
-  const invalidateProductCaches = async () => {
+  const invalidateAll = async (productId?: number) => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["admin-products"] }),
-      queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] }),
-      queryClient.invalidateQueries({ queryKey: ["home"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "products"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "dashboard"] }),
+      productId != null
+        ? queryClient.invalidateQueries({ queryKey: ["admin", "product", String(productId)] })
+        : Promise.resolve(),
     ]);
   };
 
-  const save = async (mode: "draft" | "publish" | "save") => {
+  const save = async (intent: "publish" | "draft") => {
     if (saving) return;
-    const publishNew = mode === "publish" && !isEdit;
-    const fe = validate(publishNew);
+    const publish = intent === "publish";
+    const { payload, fe, msgs } = buildPayload(publish);
     setErrors(fe);
-    if (Object.keys(fe).length > 0) {
-      scrollToError(fe);
-      toast.error("请检查标红的字段后再保存");
+    if (!payload) {
+      setBanner({ title: publish ? "上架校验未通过" : "保存失败", messages: msgs });
+      adminMsg.error(publish ? "上架校验未通过，请检查填写内容" : "保存失败，请检查填写内容");
       return;
     }
-    setSaving(mode);
+    setBanner(null);
+    setSaving(intent);
     try {
-      if (isEdit) {
-        const updated = await adminProductApi.update(idParam as string, buildPayload());
-        initializedRef.current = String(updated.id);
-        applyProduct(updated);
-        setProductStatus(updated.status);
-        toast.success("商品已保存");
-        void invalidateProductCaches();
-      } else {
-        const created = await adminProductApi.create(buildPayload(mode === "publish" ? "on_sale" : "draft"));
-        toast.success(mode === "publish" ? "商品已创建并上架" : "草稿已保存");
-        skipBlockRef.current = true;
-        setBaseline(snapshot);
-        initializedRef.current = String(created.id);
+      if (isNew) {
+        const created = await adminProductApi.create({
+          ...payload,
+          status: publish ? "on_sale" : "draft",
+        });
+        hydratedRef.current = `${created.id}:${created.updated_at}`;
         applyProduct(created);
-        void invalidateProductCaches();
+        await invalidateAll(created.id);
+        adminMsg.success(publish ? "商品已上架" : "商品已保存为草稿");
         navigate(`/admin/products/${created.id}/edit`, { replace: true });
-        skipBlockRef.current = false;
+        return;
       }
+
+      const pid = id as string;
+      let updated = await adminProductApi.update(pid, payload);
+      let justPublished = false;
+      if (publish && updated.status !== "on_sale") {
+        try {
+          updated = await adminProductApi.updateStatus(updated.id, "on_sale");
+          justPublished = true;
+        } catch (pe) {
+          hydratedRef.current = `${updated.id}:${updated.updated_at}`;
+          applyProduct(updated);
+          await invalidateAll(updated.id);
+          if (pe instanceof ApiError && pe.code === "VALIDATION_ERROR") {
+            const list = detailMsgs(pe);
+            setBanner({
+              title: "上架校验未通过",
+              messages: list.length > 0 ? list : [pe.message],
+            });
+          } else {
+            setBanner({
+              title: "上架失败",
+              messages: [errorText(pe, "上架失败，请稍后重试")],
+            });
+          }
+          adminMsg.error("商品信息已保存，但上架校验未通过");
+          return;
+        }
+      }
+      hydratedRef.current = `${updated.id}:${updated.updated_at}`;
+      applyProduct(updated);
+      await invalidateAll(updated.id);
+      adminMsg.success(justPublished ? "商品已保存并上架" : "商品已保存");
     } catch (e) {
-      handleApiError(e);
+      if (e instanceof ApiError && e.code === "VALIDATION_ERROR") {
+        const map = validationErrors(e);
+        const list = detailMsgs(e);
+        setErrors(map);
+        setBanner({
+          title: publish ? "上架校验未通过" : "保存失败",
+          messages: list.length > 0 ? list : [e.message],
+        });
+        adminMsg.error(e.message || "保存失败，请检查填写内容");
+      } else {
+        adminMsg.error(errorText(e, "保存失败，请稍后重试"));
+      }
     } finally {
       setSaving(null);
     }
   };
 
-  const changeStatus = async () => {
-    if (!pendingStatus || !isEdit) return;
-    setStatusBusy(true);
-    try {
-      const updated = await adminProductApi.updateStatus(idParam as string, pendingStatus);
-      initializedRef.current = String(updated.id);
-      applyProduct(updated);
-      toast.success(pendingStatus === "on_sale" ? "商品已上架" : "商品已下架");
-      setPendingStatus(null);
-      void invalidateProductCaches();
-    } catch (e) {
-      setPendingStatus(null);
-      if (e instanceof ApiError && Array.isArray(e.details) && e.details.length > 0) {
-        const fe: Record<string, string> = {};
-        for (const item of e.details) {
-          if (item && typeof item === "object") {
-            const rec = item as Record<string, unknown>;
-            const field = String(rec.field ?? rec.key ?? "").replace(/^body\./, "");
-            const msg = String(rec.msg ?? "");
-            if (field && msg) fe[field] = fe[field] ? `${fe[field]}；${msg}` : msg;
-          }
-        }
-        setErrors(fe);
-        scrollToError(fe);
-        toast.error(e.message || "上架失败，请检查商品信息");
-      } else {
-        toast.error(e instanceof ApiError ? e.message : "操作失败，请稍后重试");
-      }
-    } finally {
-      setStatusBusy(false);
-    }
-  };
+  // ------------------------------ 渲染 ------------------------------
+  const backNode = (
+    <span className="adm-back" onClick={() => navigate("/admin/products")}>
+      <ArrowLeftOutlined /> 返回商品列表
+    </span>
+  );
 
-  // ------------------------------ 渲染：异常 / 加载 ------------------------------
-  if (isEdit && productQuery.isError) {
-    const notFound = productQuery.error instanceof ApiError && productQuery.error.status === 404;
-    return (
-      <div>
-        <PageHeader title="编辑商品" backTo={{ to: "/admin/products", label: "返回商品列表" }} />
-        <AdminCard>
-          <ErrorBlock
-            message={notFound ? "商品不存在或已被删除" : "商品加载失败"}
-            onRetry={notFound ? undefined : () => void productQuery.refetch()}
+  if (!isNew) {
+    if (productQuery.isLoading) {
+      return (
+        <div>
+          <AdminPageHead
+            back={backNode}
+            title="编辑商品"
+            sub="修改商品信息、预售截单与规格 SKU；保存后前台同步生效"
           />
-        </AdminCard>
-      </div>
-    );
-  }
-
-  if (!loaded) {
-    return (
-      <div>
-        <PageHeader title="编辑商品" backTo={{ to: "/admin/products", label: "返回商品列表" }} />
-        <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-4">
-          <div className="space-y-4">
-            <Skeleton className="h-72 w-full" />
-            <Skeleton className="h-56 w-full" />
-            <Skeleton className="h-96 w-full" />
-          </div>
-          <Skeleton className="h-80 w-full" />
+          <Card className="adm-card">
+            <Skeleton active paragraph={{ rows: 8 }} />
+          </Card>
         </div>
-      </div>
-    );
+      );
+    }
+    const notFound =
+      productQuery.error instanceof ApiError && productQuery.error.status === 404;
+    if (notFound) {
+      return (
+        <div>
+          <AdminPageHead back={backNode} title="编辑商品" />
+          <Card className="adm-card">
+            <div className="adm-empty-box">
+              <InboxOutlined style={{ fontSize: 42, color: "rgba(0,0,0,.25)" }} />
+              <div style={{ marginTop: 10, fontSize: 15, fontWeight: 600 }}>商品不存在</div>
+              <div style={{ marginTop: 4, fontSize: 13, color: "rgba(0,0,0,.45)" }}>
+                可能已被删除，请返回商品列表
+              </div>
+              <Button
+                type="primary"
+                style={{ marginTop: 16 }}
+                onClick={() => navigate("/admin/products")}
+              >
+                返回商品列表
+              </Button>
+            </div>
+          </Card>
+        </div>
+      );
+    }
+    if (productQuery.isError) {
+      return (
+        <div>
+          <AdminPageHead back={backNode} title="编辑商品" />
+          <Alert
+            type="error"
+            showIcon
+            message="商品加载失败"
+            description={errorText(productQuery.error, "请稍后重试")}
+            action={
+              <Button size="small" onClick={() => void productQuery.refetch()}>
+                重试
+              </Button>
+            }
+          />
+        </div>
+      );
+    }
   }
 
-  const errorCount = Object.keys(errors).length;
+  const skuColumns: TableProps<SkuRow>["columns"] = [
+    {
+      title: "规格",
+      key: "spec",
+      width: 200,
+      render: (_: unknown, row) => (
+        <div>
+          <span style={{ fontWeight: 500 }}>{skuLabel(row)}</span>
+          {row.id != null ? (
+            <div className="adm-cell-sub">SKU #{row.id}</div>
+          ) : (
+            <div className="adm-cell-sub">新 SKU</div>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: (
+        <span>
+          <span className="adm-required">*</span>售价（元）
+        </span>
+      ),
+      key: "price",
+      width: 148,
+      render: (_: unknown, row, idx) => {
+        const err = errors[`skus.${idx}.price`];
+        return (
+          <div>
+            <Input
+              prefix="¥"
+              inputMode="decimal"
+              placeholder="0.00"
+              value={row.price}
+              status={err ? "error" : undefined}
+              onChange={(e) => patchSku(row.key, { price: e.target.value })}
+            />
+            <FieldErr msg={err} />
+          </div>
+        );
+      },
+    },
+    {
+      title: "划线价（元）",
+      key: "original_price",
+      width: 148,
+      render: (_: unknown, row, idx) => {
+        const err = errors[`skus.${idx}.original_price`];
+        return (
+          <div>
+            <Input
+              prefix="¥"
+              inputMode="decimal"
+              placeholder="选填"
+              value={row.original_price}
+              status={err ? "error" : undefined}
+              onChange={(e) => patchSku(row.key, { original_price: e.target.value })}
+            />
+            <FieldErr msg={err} />
+          </div>
+        );
+      },
+    },
+    {
+      title: "库存",
+      key: "stock",
+      width: 112,
+      render: (_: unknown, row, idx) => {
+        const err = errors[`skus.${idx}.stock`];
+        return (
+          <div>
+            <Input
+              inputMode="numeric"
+              placeholder="0"
+              value={row.unlimited_stock ? "不限" : row.stock}
+              disabled={row.unlimited_stock}
+              status={err ? "error" : undefined}
+              onChange={(e) =>
+                patchSku(row.key, { stock: e.target.value.replace(/[^\d]/g, "") })
+              }
+            />
+            <FieldErr msg={err} />
+          </div>
+        );
+      },
+    },
+    {
+      title: "不限库存",
+      key: "unlimited",
+      width: 84,
+      render: (_: unknown, row) => (
+        <Checkbox
+          checked={row.unlimited_stock}
+          onChange={(e) => patchSku(row.key, { unlimited_stock: e.target.checked })}
+        />
+      ),
+    },
+    {
+      title: "操作",
+      key: "ops",
+      width: 72,
+      render: (_: unknown, row, idx) => (
+        <div>
+          <Button
+            type="link"
+            size="small"
+            danger
+            icon={<DeleteOutlined />}
+            disabled={skus.length <= 1}
+            onClick={() => removeSku(row.key)}
+          >
+            移除
+          </Button>
+          {errors[`skus.${idx}.spec_values`] ? (
+            <FieldErr msg={errors[`skus.${idx}.spec_values`]} />
+          ) : null}
+        </div>
+      ),
+    },
+  ];
 
-  const updateForm = <K extends keyof ProductForm>(key: K, value: ProductForm[K]) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const toggleTag = (tagId: number) => {
-    setForm((prev) => ({
-      ...prev,
-      tag_ids: prev.tag_ids.includes(tagId) ? prev.tag_ids.filter((t) => t !== tagId) : [...prev.tag_ids, tagId],
-    }));
-  };
+  const isEditingOnSale = !isNew && status === "on_sale";
 
   return (
     <div>
-      <PageHeader
-        title={
-          <span className="flex items-center gap-2">
-            {isEdit ? "编辑商品" : "新建商品"}
-            <span className={`chip ${PRODUCT_STATUS_STYLE[productStatus]}`}>{PRODUCT_STATUS_LABEL[productStatus]}</span>
-          </span>
+      <AdminPageHead
+        back={backNode}
+        title={isNew ? "新增商品" : "编辑商品"}
+        sub={
+          isNew
+            ? "新建商品默认保存为草稿，补全图片与 SKU 后再上架"
+            : "修改商品信息、预售截单与规格 SKU；保存后前台同步生效"
         }
-        backTo={{ to: "/admin/products", label: "返回商品列表" }}
+        extra={
+          !isNew ? (
+            <>
+              <ProductStatusTag status={status} />
+              <span className="adm-mono" style={{ fontSize: 13, color: "rgba(0,0,0,.45)" }}>
+                商品 ID #{id}
+              </span>
+            </>
+          ) : undefined
+        }
       />
 
-      {errorCount > 0 && (
-        <div className="mb-4 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
-          表单还有 {errorCount} 处需要修正，请查看下方标红提示。
-        </div>
-      )}
+      {banner ? (
+        <Alert
+          type="error"
+          showIcon
+          closable
+          style={{ marginBottom: 16 }}
+          message={banner.title}
+          onClose={() => setBanner(null)}
+          description={
+            banner.messages.length > 0 ? (
+              <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.9 }}>
+                {banner.messages.map((m, i) => (
+                  <li key={i}>{m}</li>
+                ))}
+              </ul>
+            ) : undefined
+          }
+        />
+      ) : null}
 
-      <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-4">
-        {/* 左侧主表单 */}
-        <div className="space-y-4">
-          {/* 分组 1 基本信息 */}
-          <div ref={basicRef} className="scroll-mt-24">
-            <AdminCard title="基本信息">
-              <div className="grid grid-cols-2 gap-4">
-                <Field
-                  label="商品标题"
-                  required
-                  error={errors.title}
-                  hint={`${form.title.trim().length}/60`}
-                  className="col-span-2"
-                >
-                  <input
-                    className={clsx("input", errors.title && "border-danger")}
-                    maxLength={60}
-                    placeholder="如：星野爱 亚克力立牌 限定版"
-                    value={form.title}
-                    onChange={(e) => updateForm("title", e.target.value)}
-                  />
-                </Field>
-                <Field label="副标题" error={errors.subtitle} hint={`${form.subtitle.trim().length}/100（选填）`} className="col-span-2">
-                  <input
-                    className={clsx("input", errors.subtitle && "border-danger")}
-                    maxLength={100}
-                    placeholder="用于列表与详情页的补充说明"
-                    value={form.subtitle}
-                    onChange={(e) => updateForm("subtitle", e.target.value)}
-                  />
-                </Field>
-
-                <Field label="所属分类" required error={errors.category_id}>
-                  <select
-                    className={clsx("input", errors.category_id && "border-danger")}
-                    value={form.category_id}
-                    onChange={(e) => updateForm("category_id", e.target.value)}
-                  >
-                    <option value="">请选择分类</option>
-                    {categoryOptions.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                        {c.inactive ? "（已停用）" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-
-                <Field label="所属 IP" error={errors.ip_id} hint="选填；选择后可进一步选择角色">
-                  <select
-                    className={clsx("input", errors.ip_id && "border-danger")}
-                    value={form.ip_id}
+      <div className="adm-edit-layout">
+        <div style={{ minWidth: 0 }}>
+          {/* 基本信息 */}
+          <Card className="adm-card" title="基本信息">
+            <div className="adm-form-grid">
+              <div className="adm-form-item">
+                <label>
+                  <span className="req">*</span>商品标题
+                </label>
+                <Input
+                  maxLength={60}
+                  showCount
+                  placeholder="如：星野立牌 · 星夜系列"
+                  value={title}
+                  status={errors.title ? "error" : undefined}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    clearError("title");
+                  }}
+                />
+                <FieldErr msg={errors.title} />
+              </div>
+              <div className="adm-form-item">
+                <label>副标题</label>
+                <Input
+                  maxLength={100}
+                  placeholder="选填，一句话卖点"
+                  value={subtitle}
+                  status={errors.subtitle ? "error" : undefined}
+                  onChange={(e) => {
+                    setSubtitle(e.target.value);
+                    clearError("subtitle");
+                  }}
+                />
+                <FieldErr msg={errors.subtitle} />
+              </div>
+              <div className="adm-form-item">
+                <label>所属社团</label>
+                <Input
+                  maxLength={50}
+                  placeholder="如：星夜工坊（选填）"
+                  value={studioName}
+                  status={errors.studio_name ? "error" : undefined}
+                  onChange={(e) => {
+                    setStudioName(e.target.value);
+                    clearError("studio_name");
+                  }}
+                />
+                <FieldErr msg={errors.studio_name} />
+              </div>
+              <div className="adm-form-item">
+                <label>
+                  <span className="req">*</span>所属分类
+                </label>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="请选择所属分类（优先二级分类）"
+                  style={{ width: "100%" }}
+                  value={categoryId}
+                  options={categoryOptions}
+                  loading={categoriesQuery.isLoading}
+                  status={errors.category_id ? "error" : undefined}
+                  onChange={(v) => {
+                    setCategoryId(v);
+                    clearError("category_id");
+                  }}
+                />
+                <div className="hint">
+                  商品只能挂在叶子分类（二级分类，或无子分类的一级分类）。
+                </div>
+                <FieldErr msg={errors.category_id} />
+              </div>
+              <div className="adm-form-item">
+                <label>商品类型</label>
+                <Select
+                  style={{ width: "100%" }}
+                  value={productType}
+                  onChange={(v) => setProductType(v as ProductType)}
+                  options={[
+                    { value: "doujin", label: PRODUCT_TYPE_LABEL.doujin },
+                    { value: "official", label: PRODUCT_TYPE_LABEL.official },
+                  ]}
+                />
+              </div>
+              <div className="adm-form-item">
+                <label>售卖方式</label>
+                <div className="adm-radio-group">
+                  <Radio.Group
+                    value={saleMode}
                     onChange={(e) => {
-                      const nextIp = e.target.value;
-                      const ip = (ips ?? []).find((x) => String(x.id) === nextIp);
-                      const keepChar = ip?.characters.some((c) => String(c.id) === form.character_id) ?? false;
-                      setForm((prev) => ({
-                        ...prev,
-                        ip_id: nextIp,
-                        character_id: keepChar ? prev.character_id : "",
-                      }));
+                      setSaleMode(e.target.value as SaleMode);
+                      clearError("presale_end_at", "estimated_ship_at");
                     }}
                   >
-                    <option value="">不关联 IP</option>
-                    {(ips ?? []).map((ip) => (
-                      <option key={ip.id} value={ip.id}>
-                        {ip.name}
-                        {ip.is_active ? "" : "（已停用）"}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                    <Radio value="in_stock">现货</Radio>
+                    <Radio value="presale">预售</Radio>
+                  </Radio.Group>
+                  <span className="hint" style={{ margin: 0 }}>
+                    {saleMode === "presale"
+                      ? "全款预售，需填写截单时间与预计发货日期"
+                      : "付款后按常规流程发货"}
+                  </span>
+                </div>
+              </div>
+            </div>
 
-                <Field label="角色" error={errors.character_id} hint={form.ip_id ? undefined : "请先选择所属 IP"}>
-                  <select
-                    className={clsx("input", errors.character_id && "border-danger")}
-                    value={form.character_id}
-                    disabled={!form.ip_id}
-                    onChange={(e) => updateForm("character_id", e.target.value)}
-                  >
-                    <option value="">不关联角色</option>
-                    {characterOptions.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                        {c.is_active ? "" : "（已停用）"}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-
-                <Field label="社团 / 画师" error={errors.studio_name}>
-                  <input
-                    className={clsx("input", errors.studio_name && "border-danger")}
-                    maxLength={50}
-                    placeholder="选填，如：某某工作室"
-                    value={form.studio_name}
-                    onChange={(e) => updateForm("studio_name", e.target.value)}
-                  />
-                </Field>
-
-                <Field label="商品类型" required>
-                  <div className="flex gap-2">
-                    {(Object.keys(PRODUCT_TYPE_LABEL) as ProductType[]).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => updateForm("product_type", t)}
-                        className={clsx(
-                          "flex-1 rounded-xl border px-3 py-2 text-sm transition",
-                          form.product_type === t
-                            ? "border-brand bg-brand-soft font-medium text-brand"
-                            : "border-line bg-white text-ink-muted hover:border-brand/50",
-                        )}
-                      >
-                        {PRODUCT_TYPE_LABEL[t]}
-                      </button>
-                    ))}
-                  </div>
-                </Field>
-
-                <Field label="售卖方式" required>
-                  <div className="flex gap-2">
-                    {(Object.keys(SALE_MODE_LABEL) as SaleMode[]).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => updateForm("sale_mode", m)}
-                        className={clsx(
-                          "flex-1 rounded-xl border px-3 py-2 text-sm transition",
-                          form.sale_mode === m
-                            ? "border-brand bg-brand-soft font-medium text-brand"
-                            : "border-line bg-white text-ink-muted hover:border-brand/50",
-                        )}
-                      >
-                        {SALE_MODE_LABEL[m]}
-                      </button>
-                    ))}
-                  </div>
-                </Field>
-
-                {form.sale_mode === "presale" && (
-                  <Field
-                    label="预计发货日期"
-                    required
-                    error={errors.estimated_ship_at}
-                    hint="最早可选明天；前台会据此展示「预计 X 月发货」"
-                    className="col-span-2"
-                  >
-                    <input
-                      type="date"
-                      className={clsx("input max-w-[220px]", errors.estimated_ship_at && "border-danger")}
-                      min={todayLocal(1)}
-                      value={form.estimated_ship_at}
-                      onChange={(e) => updateForm("estimated_ship_at", e.target.value)}
+            {saleMode === "presale" ? (
+              <div className="adm-presale-block">
+                <div className="adm-presale-title">
+                  <ClockCircleOutlined /> 预售设置
+                </div>
+                <div className="adm-form-grid">
+                  <div className="adm-form-item">
+                    <label>
+                      <span className="req">*</span>截单时间
+                    </label>
+                    <Input
+                      type="datetime-local"
+                      value={presaleEndAt}
+                      status={errors.presale_end_at ? "error" : undefined}
+                      onChange={(e) => {
+                        setPresaleEndAt(e.target.value);
+                        clearError("presale_end_at", "estimated_ship_at");
+                      }}
                     />
-                  </Field>
-                )}
-
-                <Field label="商品标签" error={errors.tags} hint={`已选 ${form.tag_ids.length}/20（选填）`} className="col-span-2">
-                  {tags && tags.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {tags.map((t) => {
-                        const active = form.tag_ids.includes(t.id);
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => toggleTag(t.id)}
-                            className={clsx(
-                              "rounded-full border px-3 py-1 text-xs transition",
-                              active
-                                ? "border-brand bg-brand-soft font-medium text-brand"
-                                : "border-line bg-white text-ink-muted hover:border-brand/50",
-                            )}
-                          >
-                            {t.name}
-                          </button>
-                        );
-                      })}
+                    <div className="hint">
+                      截单后前台不可继续下单；新建时须晚于当前时间，编辑时可改为过去时间以提前截单。
                     </div>
-                  ) : (
-                    <div className="text-sm text-ink-muted">暂无标签，可在「标签管理」中新增</div>
-                  )}
-                </Field>
-              </div>
-            </AdminCard>
-          </div>
-
-          {/* 分组 2 图片 */}
-          <div ref={imagesRef} className="scroll-mt-24">
-            <AdminCard title="商品图片">
-              <MultiImageUploader value={form.images} onChange={(urls) => updateForm("images", urls)} max={10} />
-              {errors.images && <div className="field-error">{errors.images}</div>}
-            </AdminCard>
-          </div>
-
-          {/* 分组 3 描述与须知 */}
-          <div ref={descRef} className="scroll-mt-24">
-            <AdminCard title="描述与须知">
-              <div className="space-y-4">
-                <Field label="商品描述（支持 Markdown）" error={errors.description}>
-                  <MarkdownEditor
-                    value={form.description}
-                    onChange={(v) => updateForm("description", v)}
-                    maxLength={20000}
-                    rows={12}
-                    placeholder="介绍商品材质、尺寸、工艺、版权信息等，支持 Markdown 语法"
-                  />
-                </Field>
-                <Field
-                  label="购买须知"
-                  error={errors.purchase_notice}
-                  hint={`${form.purchase_notice.length}/2000（纯文本，展示在详情页「购买须知」区域）`}
-                >
-                  <textarea
-                    className={clsx("input min-h-[120px]", errors.purchase_notice && "border-danger")}
-                    rows={5}
-                    maxLength={2000}
-                    placeholder="如：预售商品预计发货时间、同人制品色差说明、售后规则等"
-                    value={form.purchase_notice}
-                    onChange={(e) => updateForm("purchase_notice", e.target.value)}
-                  />
-                </Field>
-              </div>
-            </AdminCard>
-          </div>
-
-          {/* 分组 4 规格与 SKU */}
-          <div ref={skuRef} className="scroll-mt-24">
-            <AdminCard
-              title="规格与 SKU"
-              actions={
-                <button type="button" className="btn-outline min-h-[34px] px-3 text-xs" onClick={addSpec} disabled={specs.length >= 2}>
-                  <Plus className="h-3.5 w-3.5" />
-                  添加规格
-                </button>
-              }
-            >
-              <div className="space-y-4">
-                {errors.specs && <div className="field-error">{errors.specs}</div>}
-
-                {/* 规格维度 */}
-                {specs.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-line bg-page/60 px-4 py-3 text-sm text-ink-muted">
-                    当前商品没有规格维度（仅 1 个默认 SKU）。如需区分角色、尺寸、版本等，点击右上角「添加规格」。
+                    <FieldErr msg={errors.presale_end_at} />
                   </div>
-                ) : (
-                  <div className="space-y-3">
-                    {specs.map((spec, idx) => (
-                      <div key={idx} className="rounded-xl border border-line p-3">
-                        <div className="flex items-center gap-2">
-                          <span className="shrink-0 text-xs font-semibold text-ink-muted">规格维度 {idx + 1}</span>
-                          <input
-                            className={clsx("input h-9 max-w-[220px] py-1", errors[`specs.${idx}.name`] && "border-danger")}
-                            maxLength={20}
-                            placeholder="如：角色 / 尺寸 / 版本"
-                            value={spec.name}
-                            onChange={(e) => renameSpec(idx, e.target.value)}
-                          />
-                          <button
-                            type="button"
-                            className="ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs text-danger hover:bg-red-50"
-                            onClick={() => setRemoveSpecIdx(idx)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            删除维度
-                          </button>
-                        </div>
-                        {errors[`specs.${idx}.name`] && <div className="field-error">{errors[`specs.${idx}.name`]}</div>}
-
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                          {spec.values.map((v) => (
-                            <span key={v} className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1 text-xs text-brand">
-                              {v}
-                              <button
-                                type="button"
-                                className="rounded-full hover:bg-white/70"
-                                aria-label={`删除规格值 ${v}`}
-                                onClick={() => removeSpecValue(idx, v)}
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            </span>
-                          ))}
-                          {spec.values.length === 0 && <span className="text-xs text-ink-muted">还没有规格值</span>}
-                        </div>
-                        {errors[`specs.${idx}.values`] && <div className="field-error">{errors[`specs.${idx}.values`]}</div>}
-
-                        <div className="mt-2 flex gap-2">
-                          <input
-                            className="input h-9 max-w-[220px] py-1"
-                            maxLength={20}
-                            placeholder="输入规格值后回车添加"
-                            value={spec.input}
-                            onChange={(e) => {
-                              const value = e.target.value;
-                              setSpecs((prev) => prev.map((s, i) => (i === idx ? { ...s, input: value } : s)));
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                addSpecValue(idx);
-                              }
-                            }}
-                          />
-                          <button type="button" className="btn-outline min-h-[36px] px-3 text-xs" onClick={() => addSpecValue(idx)}>
-                            添加值
-                          </button>
-                          <span className="self-center text-xs text-ink-muted">{spec.values.length}/10</span>
-                        </div>
-                      </div>
-                    ))}
+                  <div className="adm-form-item">
+                    <label>
+                      <span className="req">*</span>预计发货日期
+                    </label>
+                    <Input
+                      type="date"
+                      value={estimatedShipAt}
+                      status={errors.estimated_ship_at ? "error" : undefined}
+                      onChange={(e) => {
+                        setEstimatedShipAt(e.target.value);
+                        clearError("estimated_ship_at");
+                      }}
+                    />
+                    <div className="hint">不得早于截单日次日；新建或修改后不得早于明天。</div>
+                    <FieldErr msg={errors.estimated_ship_at} />
                   </div>
-                )}
+                </div>
+              </div>
+            ) : null}
+          </Card>
 
-                {/* SKU 表 */}
-                <div>
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-sm font-semibold">
-                      SKU 列表
-                      <span className="ml-2 text-xs font-normal text-ink-muted">
-                        共 {skus.length} 个，启用 {activeSkuCount} 个
-                        {specs.length > 0 ? "（由规格组合自动生成）" : "（无规格，仅 1 行）"}
+          {/* 商品图片 */}
+          <Card
+            className="adm-card"
+            title="商品图片"
+            extra={
+              <span className="adm-card-extra-muted">1–10 张 · 首张为封面 · 上架至少 1 张</span>
+            }
+          >
+            <div className="adm-img-grid">
+              {images.map((url, idx) => (
+                <div key={url} className={`adm-img-item${idx === 0 ? " cover" : ""}`}>
+                  <img src={assetUrl(url)} alt={`商品图 ${idx + 1}`} />
+                  {idx === 0 ? <span className="adm-img-badge">封面</span> : null}
+                  <div className="adm-img-ops">
+                    {idx > 0 ? (
+                      <button type="button" onClick={() => setCover(idx)}>
+                        设为封面
+                      </button>
+                    ) : (
+                      <span style={{ fontSize: 12, color: "rgba(0,0,0,.45)", padding: "2px 4px" }}>
+                        当前封面
                       </span>
-                    </div>
-                  </div>
-                  {errors.skus && <div className="field-error mb-2">{errors.skus}</div>}
-
-                  {/* 批量填充 */}
-                  <div className="mb-3 flex flex-wrap items-end gap-2 rounded-xl bg-page/70 p-3">
-                    <div>
-                      <label className="label text-[11px]">批量价格（元）</label>
-                      <input
-                        className="input h-9 w-28 py-1"
-                        placeholder="如 35.00"
-                        value={batchPrice}
-                        onChange={(e) => setBatchPrice(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label className="label text-[11px]">批量库存</label>
-                      <input
-                        className="input h-9 w-24 py-1"
-                        placeholder="如 100"
-                        value={batchStock}
-                        onChange={(e) => setBatchStock(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label className="label text-[11px]">不限库存</label>
-                      <select
-                        className="input h-9 w-28 py-1"
-                        value={batchUnlimited}
-                        onChange={(e) => setBatchUnlimited(e.target.value as "keep" | "on" | "off")}
-                      >
-                        <option value="keep">不修改</option>
-                        <option value="on">全部开启</option>
-                        <option value="off">全部关闭</option>
-                      </select>
-                    </div>
-                    <button type="button" className="btn-outline min-h-[36px] px-3 text-xs" onClick={applyBatch}>
-                      应用到全部 SKU
+                    )}
+                    <button type="button" className="danger" onClick={() => removeImage(idx)}>
+                      移除
                     </button>
-                    <span className="self-center text-xs text-ink-muted">留空的项保持各自原值</span>
                   </div>
+                </div>
+              ))}
+              {images.length < 10 ? (
+                <button
+                  type="button"
+                  className="adm-img-add"
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {uploading ? <LoadingOutlined /> : <PlusOutlined />}
+                  <span>{uploading ? "上传中…" : "上传图片"}</span>
+                  <span style={{ fontSize: 11 }}>JPG / PNG / WEBP · ≤5MB</span>
+                </button>
+              ) : null}
+            </div>
+            <input
+              ref={fileInputRef}
+              className="adm-upload-hidden"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              onChange={(e) => void onPickFiles(e)}
+            />
+            <FieldErr msg={errors.images} />
+            <div className="hint" style={{ marginTop: 6 }}>
+              支持一次选择多张；首张自动作为封面，可点击「设为封面」调整；单张不超过 5MB，最多 4000 万像素。
+            </div>
+          </Card>
 
-                  <div className="overflow-x-auto rounded-xl border border-line">
-                    <table className="w-full min-w-[1080px] text-left text-xs">
-                      <thead>
-                        <tr className="bg-[#fffafc] text-[11px] text-ink-muted">
-                          {specs.length > 0 ? (
-                            specs.map((s, i) => (
-                              <th key={i} className="whitespace-nowrap border-b border-line px-3 py-2.5 font-semibold">
-                                {s.name.trim() || `规格 ${i + 1}`}
-                              </th>
-                            ))
-                          ) : (
-                            <th className="whitespace-nowrap border-b border-line px-3 py-2.5 font-semibold">规格</th>
-                          )}
-                          <th className="whitespace-nowrap border-b border-line px-3 py-2.5 font-semibold">
-                            价格（元）<span className="text-danger">*</span>
-                          </th>
-                          <th className="whitespace-nowrap border-b border-line px-3 py-2.5 font-semibold">划线价（元）</th>
-                          <th className="whitespace-nowrap border-b border-line px-3 py-2.5 font-semibold">
-                            库存<span className="text-danger">*</span>
-                          </th>
-                          <th className="whitespace-nowrap border-b border-line px-3 py-2.5 font-semibold">不限库存</th>
-                          <th className="whitespace-nowrap border-b border-line px-3 py-2.5 font-semibold">SKU 图</th>
-                          <th className="whitespace-nowrap border-b border-line px-3 py-2.5 font-semibold">商家编码</th>
-                          <th className="whitespace-nowrap border-b border-line px-3 py-2.5 font-semibold">启用</th>
-                          <th className="whitespace-nowrap border-b border-line px-3 py-2.5 font-semibold">操作</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {skus.map((row, idx) => (
-                          <tr key={row.key} className="border-b border-line/70 align-top last:border-b-0">
-                            {specs.length > 0 ? (
-                              specs.map((s, si) => (
-                                <td key={si} className="whitespace-nowrap px-3 py-2.5 font-medium text-ink">
-                                  {row.spec_values[s.name.trim()] ?? "—"}
-                                </td>
-                              ))
-                            ) : (
-                              <td className="whitespace-nowrap px-3 py-2.5 text-ink-muted">
-                                默认规格
-                                {row.id ? <span className="ml-1 text-[10px] text-ink-muted/70">#{row.id}</span> : null}
-                              </td>
-                            )}
-                            <td className="px-3 py-2">
-                              <input
-                                className={clsx("input h-9 w-[92px] py-1 text-right tabular-nums", errors[`skus.${idx}.price`] && "border-danger")}
-                                inputMode="decimal"
-                                placeholder="0.00"
-                                value={row.price}
-                                onChange={(e) => updateSku(idx, { price: e.target.value })}
-                              />
-                              {errors[`skus.${idx}.price`] && (
-                                <div className="mt-1 max-w-[120px] text-[11px] leading-4 text-danger">{errors[`skus.${idx}.price`]}</div>
-                              )}
-                            </td>
-                            <td className="px-3 py-2">
-                              <input
-                                className={clsx(
-                                  "input h-9 w-[92px] py-1 text-right tabular-nums",
-                                  errors[`skus.${idx}.original_price`] && "border-danger",
-                                )}
-                                inputMode="decimal"
-                                placeholder="选填"
-                                value={row.original_price}
-                                onChange={(e) => updateSku(idx, { original_price: e.target.value })}
-                              />
-                              {errors[`skus.${idx}.original_price`] && (
-                                <div className="mt-1 max-w-[120px] text-[11px] leading-4 text-danger">{errors[`skus.${idx}.original_price`]}</div>
-                              )}
-                            </td>
-                            <td className="px-3 py-2">
-                              <input
-                                className={clsx(
-                                  "input h-9 w-[80px] py-1 text-right tabular-nums",
-                                  row.unlimited_stock && "bg-gray-50 text-ink-muted",
-                                  errors[`skus.${idx}.stock`] && "border-danger",
-                                )}
-                                inputMode="numeric"
-                                placeholder="0"
-                                disabled={row.unlimited_stock}
-                                value={row.stock}
-                                onChange={(e) => updateSku(idx, { stock: e.target.value })}
-                              />
-                              {errors[`skus.${idx}.stock`] && (
-                                <div className="mt-1 max-w-[110px] text-[11px] leading-4 text-danger">{errors[`skus.${idx}.stock`]}</div>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5">
-                              <Switch checked={row.unlimited_stock} onChange={(v) => updateSku(idx, { unlimited_stock: v })} />
-                            </td>
-                            <td className="px-3 py-2">
-                              <SkuImageCell value={row.image_url} onChange={(url) => updateSku(idx, { image_url: url })} />
-                            </td>
-                            <td className="px-3 py-2">
-                              <input
-                                className={clsx("input h-9 w-[96px] py-1", errors[`skus.${idx}.sku_code`] && "border-danger")}
-                                maxLength={50}
-                                placeholder="选填"
-                                value={row.sku_code}
-                                onChange={(e) => updateSku(idx, { sku_code: e.target.value })}
-                              />
-                              {errors[`skus.${idx}.sku_code`] && (
-                                <div className="mt-1 max-w-[120px] text-[11px] leading-4 text-danger">{errors[`skus.${idx}.sku_code`]}</div>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5">
-                              <Switch checked={row.is_active} onChange={(v) => updateSku(idx, { is_active: v })} />
-                            </td>
-                            <td className="px-3 py-2.5">
-                              <button
-                                type="button"
-                                className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-danger hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
-                                disabled={skus.length <= 1}
-                                title={skus.length <= 1 ? "至少保留 1 个 SKU" : "移除该 SKU"}
-                                onClick={() => removeSkuRow(idx)}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                移除
-                              </button>
-                              {errors[`skus.${idx}.spec_values`] && (
-                                <div className="mt-1 max-w-[110px] text-[11px] leading-4 text-danger">{errors[`skus.${idx}.spec_values`]}</div>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+          {/* 商品详情 */}
+          <Card
+            className="adm-card"
+            title="商品详情"
+            extra={<span className="adm-card-extra-muted">Markdown · {description.length}/20000</span>}
+          >
+            <div className="adm-md-wrap">
+              <div style={{ minWidth: 0 }}>
+                <Input.TextArea
+                  rows={11}
+                  maxLength={20000}
+                  placeholder={"支持 Markdown 语法，例如：\n## 商品亮点\n- 材质：亚克力\n- 尺寸：15cm"}
+                  value={description}
+                  status={errors.description ? "error" : undefined}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    clearError("description");
+                  }}
+                />
+                <FieldErr msg={errors.description} />
+              </div>
+              <div className="adm-md-preview">
+                {description.trim() ? (
+                  <MarkdownView content={description} />
+                ) : (
+                  <span className="ph">左侧输入商品详情后，在此实时预览 Markdown 渲染效果。</span>
+                )}
+              </div>
+            </div>
+            <div className="adm-form-item" style={{ marginTop: 14 }}>
+              <label>购买须知</label>
+              <Input.TextArea
+                rows={3}
+                maxLength={1000}
+                showCount
+                placeholder="选填，如发货时间、售后说明（≤1000 字）"
+                value={purchaseNotice}
+                status={errors.purchase_notice ? "error" : undefined}
+                onChange={(e) => {
+                  setPurchaseNotice(e.target.value);
+                  clearError("purchase_notice");
+                }}
+              />
+              <FieldErr msg={errors.purchase_notice} />
+            </div>
+          </Card>
+
+          {/* 规格与 SKU */}
+          <Card
+            className="adm-card"
+            title="规格与 SKU"
+            extra={
+              <span className="adm-card-extra-muted">
+                当前 {skus.length} 个 SKU · 最多 100 个
+              </span>
+            }
+          >
+            <div className="adm-sku-toolbar">
+              <div className="adm-spec-chips" style={{ marginBottom: 0 }}>
+                {specs.length === 0 ? (
+                  <span className="adm-spec-chip" style={{ borderStyle: "dashed" }}>
+                    默认规格（无规格维度）
+                  </span>
+                ) : (
+                  specs.map((s) => (
+                    <span className="adm-spec-chip" key={s.key}>
+                      <b>{s.name}</b>：{parseValues(s.valuesText).join(" / ")}
+                    </span>
+                  ))
+                )}
+              </div>
+              <Button size="small" icon={<EditOutlined />} onClick={openSpecEditor}>
+                {specs.length === 0 ? "添加规格维度" : "编辑规格"}
+              </Button>
+            </div>
+            <FieldErr msg={errors.specs} />
+
+            {specEditorOpen ? (
+              <div className="adm-spec-panel">
+                {specDraft.length === 0 ? (
+                  <div className="adm-cell-sub" style={{ marginBottom: 8 }}>
+                    暂无规格维度；直接应用将使用默认规格（单个 SKU）。
                   </div>
-                  <p className="mt-2 text-xs leading-5 text-ink-muted">
-                    价格与划线价以元输入、最多两位小数，保存时按分存储；开启「不限库存」后库存输入框禁用。移除已有 SKU
-                    行后，保存时后端会自动停用（已被订单引用）或删除（未被引用）；删除规格维度或规格值会按新组合重新生成 SKU 表，并尽量保留同组合的价格与库存。
-                  </p>
+                ) : null}
+                {specDraft.map((row, i) => (
+                  <div className="adm-spec-row" key={row.key}>
+                    <Input
+                      placeholder={`维度 ${i + 1} 名称（如 角色）`}
+                      maxLength={20}
+                      value={row.name}
+                      onChange={(e) => {
+                        setSpecDraft((prev) =>
+                          prev.map((r) => (r.key === row.key ? { ...r, name: e.target.value } : r)),
+                        );
+                        setSpecEditorError(null);
+                      }}
+                    />
+                    <Input
+                      placeholder="取值用 / 或逗号分隔，如：星野 / 凛 / 千夏"
+                      maxLength={120}
+                      value={row.valuesText}
+                      onChange={(e) => {
+                        setSpecDraft((prev) =>
+                          prev.map((r) =>
+                            r.key === row.key ? { ...r, valuesText: e.target.value } : r,
+                          ),
+                        );
+                        setSpecEditorError(null);
+                      }}
+                    />
+                    <Button
+                      type="text"
+                      danger
+                      icon={<DeleteOutlined />}
+                      onClick={() => {
+                        setSpecDraft((prev) => prev.filter((r) => r.key !== row.key));
+                        setSpecEditorError(null);
+                      }}
+                    />
+                  </div>
+                ))}
+                {specEditorError ? <FieldErr msg={specEditorError} /> : null}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    marginTop: 10,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Button
+                    size="small"
+                    icon={<PlusOutlined />}
+                    disabled={specDraft.length >= 2}
+                    onClick={addSpecDraftRow}
+                  >
+                    添加规格维度
+                  </Button>
+                  <span style={{ flex: 1 }} />
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      setSpecEditorOpen(false);
+                      setSpecEditorError(null);
+                    }}
+                  >
+                    取消
+                  </Button>
+                  <Button size="small" type="primary" onClick={applySpecs}>
+                    应用规格
+                  </Button>
+                </div>
+                <div className="hint" style={{ marginTop: 8 }}>
+                  最多 2 个规格维度、每个维度最多 10 个取值，SKU 组合最多 100 个；应用后将按组合自动生成
+                  SKU 行，并保留已有组合的价格、库存与 SKU ID。
                 </div>
               </div>
-            </AdminCard>
-          </div>
+            ) : null}
 
-          {/* 分组 5 展示设置 */}
-          <div ref={displayRef} className="scroll-mt-24">
-            <AdminCard title="展示设置">
-              <div className="grid grid-cols-2 items-end gap-4">
-                <div className="flex items-center justify-between rounded-xl bg-page px-3.5 py-3">
-                  <div>
-                    <div className="text-sm font-medium">首页推荐</div>
-                    <div className="text-xs text-ink-muted">开启后优先展示在首页「编辑推荐」</div>
-                  </div>
-                  <Switch checked={form.is_featured} onChange={(v) => updateForm("is_featured", v)} />
-                </div>
-                <Field label="排序权重" error={errors.sort_weight} hint="0–9999，数值越大越靠前">
-                  <input
-                    className={clsx("input", errors.sort_weight && "border-danger")}
-                    type="number"
-                    min={0}
-                    max={9999}
-                    value={form.sort_weight}
-                    onChange={(e) => updateForm("sort_weight", e.target.value)}
-                  />
-                </Field>
-              </div>
-            </AdminCard>
-          </div>
+            <Table<SkuRow>
+              rowKey="key"
+              size="small"
+              pagination={false}
+              dataSource={skus}
+              columns={skuColumns}
+              scroll={{ x: 760 }}
+              locale={{
+                emptyText: "暂无 SKU，请先应用规格或点击编辑规格重新生成",
+              }}
+            />
+            <FieldErr msg={errors.skus} />
+            <div className="hint" style={{ marginTop: 8 }}>
+              {parsedSpecs.length === 0
+                ? "无规格维度时仅支持 1 个默认规格 SKU；如需多规格，请添加规格维度并应用。"
+                : "SKU 由规格取值组合自动生成；移除行后不会提交该组合，再次应用规格会补回缺失组合。"}
+              {" "}不限库存的 SKU 无需填写库存数量；划线价留空表示不展示划线价。
+            </div>
+          </Card>
         </div>
 
-        {/* 右侧保存操作卡 */}
-        <div className="sticky top-24 space-y-3">
-          <AdminCard title="保存操作">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-ink-muted">当前状态</span>
-                <span className={`chip ${PRODUCT_STATUS_STYLE[productStatus]}`}>{PRODUCT_STATUS_LABEL[productStatus]}</span>
-              </div>
-              {isEdit && meta.updated_at && (
-                <div className="flex items-center justify-between text-xs text-ink-muted">
-                  <span>最近更新</span>
-                  <span>{formatDateTime(meta.updated_at)}</span>
-                </div>
-              )}
-              {isEdit && meta.published_at && (
-                <div className="flex items-center justify-between text-xs text-ink-muted">
-                  <span>首次上架</span>
-                  <span>{formatDateTime(meta.published_at)}</span>
-                </div>
-              )}
-
-              {!isEdit && (
+        {/* 右侧发布卡 */}
+        <aside className="adm-edit-side">
+          <Card className="adm-card" title="发布">
+            <div className="adm-side-row">
+              <span>当前状态</span>
+              <ProductStatusTag status={status} />
+            </div>
+            <div className="adm-side-row">
+              <span>所属分类</span>
+              <b>{selectedCategoryName || "未选择"}</b>
+            </div>
+            <div className="adm-side-row">
+              <span>售卖方式</span>
+              <b>{SALE_MODE_LABEL[saleMode]}</b>
+            </div>
+            <div className="adm-side-actions">
+              {isEditingOnSale ? (
+                <Button
+                  type="primary"
+                  size="large"
+                  block
+                  loading={saving === "publish"}
+                  disabled={!!saving}
+                  onClick={() => void save("publish")}
+                >
+                  保存修改
+                </Button>
+              ) : (
                 <>
-                  <button
-                    type="button"
-                    className="btn-primary w-full"
+                  <Button
+                    type="primary"
+                    size="large"
+                    block
+                    icon={<CloudUploadOutlined />}
+                    loading={saving === "publish"}
                     disabled={!!saving}
                     onClick={() => void save("publish")}
                   >
-                    {saving === "publish" && <Spinner className="h-4 w-4" />}
                     保存并上架
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-outline w-full"
+                  </Button>
+                  <Button
+                    size="large"
+                    block
+                    loading={saving === "draft"}
                     disabled={!!saving}
                     onClick={() => void save("draft")}
                   >
-                    {saving === "draft" && <Spinner className="h-4 w-4" />}
-                    保存草稿
-                  </button>
+                    {isNew ? "保存（为草稿）" : "保存（暂不上架）"}
+                  </Button>
                 </>
               )}
-
-              {isEdit && (
-                <>
-                  <button
-                    type="button"
-                    className="btn-primary w-full"
-                    disabled={!!saving || !dirty}
-                    onClick={() => void save("save")}
-                    title={dirty ? undefined : "当前没有未保存的修改"}
-                  >
-                    {saving === "save" && <Spinner className="h-4 w-4" />}
-                    保存修改
-                  </button>
-                  {productStatus === "on_sale" ? (
-                    <button
-                      type="button"
-                      className="btn w-full border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100"
-                      disabled={!!saving || statusBusy || dirty}
-                      title={dirty ? "请先保存修改后再下架" : undefined}
-                      onClick={() => setPendingStatus("off_sale")}
-                    >
-                      下架商品
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn w-full border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                      disabled={!!saving || statusBusy || dirty}
-                      title={dirty ? "请先保存修改后再上架" : undefined}
-                      onClick={() => setPendingStatus("on_sale")}
-                    >
-                      上架商品
-                    </button>
-                  )}
-                  {dirty && <p className="text-xs text-amber-600">有未保存的修改，保存后可上架 / 下架。</p>}
-                </>
-              )}
-
-              {/* 必填项检查清单 */}
-              <div className="rounded-xl bg-page/70 p-3">
-                <div className="mb-2 text-xs font-semibold text-ink">上架前检查</div>
-                <ul className="space-y-1.5">
-                  {checklist.map((c) => (
-                    <li key={c.label} className="flex items-start gap-1.5 text-xs leading-5">
-                      <span
-                        className={clsx(
-                          "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full",
-                          c.ok ? "bg-emerald-100 text-emerald-600" : "bg-gray-100 text-gray-400",
-                        )}
-                      >
-                        {c.ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
-                      </span>
-                      <span className={c.ok ? "text-ink-muted" : "text-ink"}>{c.label}</span>
-                    </li>
-                  ))}
-                </ul>
-                {!canPublishNow && isEdit && productStatus !== "on_sale" && (
-                  <p className="mt-2 text-[11px] leading-4 text-ink-muted">未全部满足时上架会被后端拦截并提示原因。</p>
-                )}
-              </div>
-
-              <Link to="/admin/products" className="block text-center text-xs text-ink-muted hover:text-brand">
-                返回商品列表
-              </Link>
+              <Button
+                type="text"
+                block
+                disabled={!!saving}
+                onClick={() => navigate("/admin/products")}
+              >
+                取消
+              </Button>
             </div>
-          </AdminCard>
-        </div>
+            <div className="adm-side-tip">
+              <div>
+                <InfoCircleOutlined /> 上架需至少 1 张商品图、1 个启用 SKU、商品详情非空，且所属分类处于启用状态。
+              </div>
+              <div>
+                <InfoCircleOutlined /> 预售商品需截单时间（新建时晚于当前时间）与预计发货日期（不早于截单日次日与明天）。
+              </div>
+              <div>
+                <InfoCircleOutlined /> 保存后前台商品列表、详情与预售专区同步生效。
+              </div>
+            </div>
+          </Card>
+
+          {!isNew ? (
+            <Card className="adm-card" title="变更记录">
+              <div className="adm-side-row">
+                <span>最近更新</span>
+                <b>{formatDateTime(meta.updated_at)}</b>
+              </div>
+              <div className="adm-side-row">
+                <span>创建时间</span>
+                <b>{formatDateTime(meta.created_at)}</b>
+              </div>
+              <div className="adm-side-row">
+                <span>首次发布</span>
+                <b>{meta.published_at ? formatDateTime(meta.published_at) : "未发布"}</b>
+              </div>
+            </Card>
+          ) : null}
+        </aside>
       </div>
-
-      {/* 上架 / 下架确认 */}
-      <ConfirmDialog
-        open={pendingStatus !== null}
-        title={pendingStatus === "on_sale" ? "上架商品" : "下架商品"}
-        description={
-          pendingStatus === "on_sale"
-            ? "确定上架该商品吗？上架后前台可见并可购买。"
-            : "确定下架该商品吗？下架后前台不可见，购物车中对应商品会失效。"
-        }
-        confirmText={pendingStatus === "on_sale" ? "确认上架" : "确认下架"}
-        danger={pendingStatus === "off_sale"}
-        loading={statusBusy}
-        onCancel={() => {
-          if (!statusBusy) setPendingStatus(null);
-        }}
-        onConfirm={() => void changeStatus()}
-      />
-
-      {/* 删除规格维度确认 */}
-      <ConfirmDialog
-        open={removeSpecIdx !== null}
-        title="删除规格维度"
-        description={
-          removeSpecIdx !== null
-            ? `确定删除规格维度「${specs[removeSpecIdx]?.name.trim() || `规格 ${removeSpecIdx + 1}`}」吗？SKU 表会按剩余规格重新生成，已移除组合的价格与库存不会保留。`
-            : ""
-        }
-        confirmText="删除并重算 SKU"
-        danger
-        onCancel={() => setRemoveSpecIdx(null)}
-        onConfirm={confirmRemoveSpec}
-      />
-
-      {/* 离开页面确认 */}
-      <ConfirmDialog
-        open={leaveOpen}
-        title="离开当前页面？"
-        description="当前商品有未保存的修改，离开后将丢失这些修改。"
-        confirmText="放弃修改并离开"
-        danger
-        onCancel={() => {
-          setLeaveOpen(false);
-          if (blocker.state === "blocked") blocker.reset();
-        }}
-        onConfirm={() => {
-          setLeaveOpen(false);
-          if (blocker.state === "blocked") blocker.proceed();
-        }}
-      />
     </div>
   );
+}
+
+/** UTC ISO → datetime-local 输入框值（本地时间，精确到分钟） */
+function localInputOfIso(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

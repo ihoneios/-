@@ -1,319 +1,416 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import {
+  Alert,
+  App as AntdApp,
+  Button,
+  Card,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Select,
+  Switch,
+  Table,
+  Tag,
+  type TableProps,
+} from "antd";
+import { PlusOutlined } from "@ant-design/icons";
 import { ApiError } from "@/api/http";
 import { adminCatalogApi } from "@/api/adminCatalog";
-import { ConfirmDialog, ErrorBlock, Field, Modal, Skeleton, Spinner, Switch } from "@/components/ui";
-import { PageHeader, TableEmpty, TableWrap, Td, Th, ToggleButton } from "@/components/admin/AdminUI";
-import { toast } from "@/stores/toast";
-import type { CategoryAdmin } from "@/types/admin";
+import { adminMsg } from "@/app/admin";
+import { AdminPageHead, errorText } from "@/components/admin/AdminShared";
+import { formatDateTime } from "@/lib/time";
+import type { CategoryAdmin } from "@/types";
 
-interface FormState {
-  id: number | null;
-  mode: "top" | "child" | "edit";
+interface CategoryFormValues {
   name: string;
-  parent_id: number | null;
-  sort_order: string;
+  parent_id?: number | null;
+  sort_order: number;
   is_active: boolean;
 }
 
-const EMPTY_FORM: FormState = { id: null, mode: "top", name: "", parent_id: null, sort_order: "0", is_active: true };
-
 export function CategoriesPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data: categories, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin-categories"],
+  const { modal } = AntdApp.useApp();
+  const [form] = Form.useForm<CategoryFormValues>();
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<CategoryAdmin | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [togglingId, setTogglingId] = useState<number | null>(null);
+
+  const categoriesQuery = useQuery({
+    queryKey: ["admin", "categories"],
     queryFn: adminCatalogApi.categories,
   });
+  const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
 
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
-  const [formOpen, setFormOpen] = useState(false);
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState<CategoryAdmin | null>(null);
-  const [busyId, setBusyId] = useState<number | null>(null);
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["admin", "categories"] });
 
-  const tree = useMemo(() => {
-    const list = categories ?? [];
-    const tops = list.filter((c) => c.parent_id === null).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
-    const childrenOf = (id: number) =>
-      list.filter((c) => c.parent_id === id).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
-    return tops.map((top) => ({ top, children: childrenOf(top.id) }));
+  /** 排序：一级按 sort_order、id 升序，子级紧跟其父级并同样排序 */
+  const ordered = useMemo(() => {
+    const parents = categories
+      .filter((c) => c.parent_id === null)
+      .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    const result: { row: CategoryAdmin; isChild: boolean }[] = [];
+    for (const p of parents) {
+      result.push({ row: p, isChild: false });
+      const children = categories
+        .filter((c) => c.parent_id === p.id)
+        .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+      for (const ch of children) result.push({ row: ch, isChild: true });
+    }
+    // 兜底：父级缺失/被过滤的分类也列出来
+    const seen = new Set(result.map((x) => x.row.id));
+    for (const c of categories) {
+      if (!seen.has(c.id)) result.push({ row: c, isChild: c.parent_id !== null });
+    }
+    return result;
   }, [categories]);
 
-  useEffect(() => {
-    if (!formOpen) setNameError(null);
-  }, [formOpen]);
+  const parentOptions = useMemo(
+    () =>
+      categories
+        .filter((c) => c.parent_id === null && c.is_active && c.id !== editing?.id)
+        .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+        .map((c) => ({ value: c.id, label: c.name })),
+    [categories, editing],
+  );
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin-categories"] });
-
-  const openCreate = (parent?: CategoryAdmin) => {
-    setForm(
-      parent
-        ? { id: null, mode: "child", name: "", parent_id: parent.id, sort_order: "0", is_active: true }
-        : { ...EMPTY_FORM },
-    );
-    setFormOpen(true);
+  const openCreate = () => {
+    setEditing(null);
+    setFormErrors({});
+    form.setFieldsValue({ name: "", parent_id: null, sort_order: 0, is_active: true });
+    setModalOpen(true);
   };
 
-  const openEdit = (cat: CategoryAdmin) => {
-    setForm({
-      id: cat.id,
-      mode: "edit",
-      name: cat.name,
-      parent_id: cat.parent_id,
-      sort_order: String(cat.sort_order),
-      is_active: cat.is_active,
+  const openEdit = (c: CategoryAdmin) => {
+    setEditing(c);
+    setFormErrors({});
+    form.setFieldsValue({
+      name: c.name,
+      parent_id: c.parent_id,
+      sort_order: c.sort_order,
+      is_active: c.is_active,
     });
-    setFormOpen(true);
+    setModalOpen(true);
   };
 
   const submit = async () => {
-    const name = form.name.trim();
-    if (!name) {
-      setNameError("请填写分类名称");
-      return;
-    }
-    if (name.length > 30) {
-      setNameError("分类名称最多 30 个字");
-      return;
-    }
-    const sortOrder = Number(form.sort_order);
-    if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) {
-      toast.error("排序值需为 0–9999 的整数");
-      return;
-    }
-    setSaving(true);
+    let values: CategoryFormValues;
     try {
-      if (form.mode === "edit" && form.id) {
-        await adminCatalogApi.updateCategory(form.id, {
-          name,
-          parent_id: form.parent_id,
-          sort_order: sortOrder,
-          is_active: form.is_active,
-        });
-        toast.success("分类已更新");
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    setFormErrors({});
+    const payload = {
+      name: values.name.trim(),
+      parent_id: values.parent_id ?? null,
+      sort_order: values.sort_order ?? 0,
+      is_active: values.is_active,
+    };
+    try {
+      if (editing) {
+        await adminCatalogApi.updateCategory(editing.id, payload);
+        adminMsg.success("分类已更新");
       } else {
-        await adminCatalogApi.createCategory({
-          name,
-          parent_id: form.mode === "child" ? form.parent_id : null,
-          sort_order: sortOrder,
-        });
-        toast.success(form.mode === "child" ? "子分类已新增" : "一级分类已新增");
+        await adminCatalogApi.createCategory(payload);
+        adminMsg.success("分类已新增");
       }
-      setFormOpen(false);
-      await refresh();
+      setModalOpen(false);
+      await invalidate();
     } catch (e) {
+      const fieldErrs: Record<string, string> = {};
       if (e instanceof ApiError) {
-        if (e.code === "CATEGORY_NAME_EXISTS") setNameError("同级下已存在同名分类");
-        else toast.error(e.message);
+        if (e.code === "CATEGORY_NAME_EXISTS") fieldErrs.name = "同级分类名称已存在，请换一个";
+        else if (e.code === "VALIDATION_ERROR" && Array.isArray(e.details)) {
+          for (const item of e.details) {
+            if (item && typeof item === "object") {
+              const rec = item as Record<string, unknown>;
+              const field = String(rec.field ?? "");
+              const msg = String(rec.msg ?? "");
+              if (field && msg && !fieldErrs[field]) fieldErrs[field] = msg;
+            }
+          }
+        }
+      }
+      if (Object.keys(fieldErrs).length > 0) {
+        setFormErrors(fieldErrs);
       } else {
-        toast.error("保存失败，请稍后重试");
+        adminMsg.error(errorText(e, "保存分类失败"));
       }
     } finally {
       setSaving(false);
     }
   };
 
-  const toggleActive = async (cat: CategoryAdmin) => {
-    if (busyId !== null) return;
-    setBusyId(cat.id);
+  const toggleActive = async (c: CategoryAdmin, next: boolean) => {
+    setTogglingId(c.id);
     try {
-      await adminCatalogApi.updateCategory(cat.id, { is_active: !cat.is_active });
-      await refresh();
-      toast.success(cat.is_active ? "已停用" : "已启用");
+      await adminCatalogApi.updateCategory(c.id, { is_active: next });
+      adminMsg.success(
+        next
+          ? `已启用分类「${c.name}」，前台入口与筛选恢复展示`
+          : `已停用分类「${c.name}」，前台入口与筛选隐藏，商品状态不变`,
+      );
+      await invalidate();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "操作失败");
+      adminMsg.error(errorText(e, "切换分类状态失败"));
     } finally {
-      setBusyId(null);
+      setTogglingId(null);
     }
   };
 
-  const confirmDelete = async () => {
-    if (!deleting) return;
-    setSaving(true);
-    try {
-      await adminCatalogApi.deleteCategory(deleting.id);
-      setDeleting(null);
-      await refresh();
-      toast.success("分类已删除");
-    } catch (e) {
-      setDeleting(null);
-      if (e instanceof ApiError) {
-        if (e.code === "CATEGORY_HAS_CHILDREN") toast.error("该分类下还有子分类，请先删除子分类");
-        else if (e.code === "CATEGORY_HAS_PRODUCTS") toast.error("该分类下还有商品，无法删除");
-        else toast.error(e.message);
-      } else {
-        toast.error("删除失败");
-      }
-    } finally {
-      setSaving(false);
+  const remove = (c: CategoryAdmin) => {
+    if (c.product_count > 0) {
+      modal.info({
+        title: "无法删除分类",
+        content: `分类「${c.name}」下还有 ${c.product_count} 个商品（含草稿与已下架），请先将这些商品移到其他分类或删除后再删除分类。`,
+        okText: "知道了",
+      });
+      return;
     }
+    modal.confirm({
+      title: "删除分类",
+      content: `确定删除分类「${c.name}」吗？删除后不可恢复，前台对应入口与筛选将移除。`,
+      okText: "删除",
+      cancelText: "取消",
+      okType: "danger",
+      onOk: async () => {
+        try {
+          await adminCatalogApi.deleteCategory(c.id);
+          adminMsg.success("分类已删除");
+          await invalidate();
+        } catch (e) {
+          if (e instanceof ApiError && (e.code === "CATEGORY_HAS_CHILDREN" || e.code === "CATEGORY_HAS_PRODUCTS")) {
+            modal.info({ title: "无法删除分类", content: e.message, okText: "知道了" });
+          } else {
+            adminMsg.error(errorText(e, "删除分类失败"));
+            throw e;
+          }
+        }
+      },
+    });
   };
 
-  const parentName = categories?.find((c) => c.id === form.parent_id)?.name ?? "";
-  const editingHasChildren = form.mode === "edit" && !!categories?.some((c) => c.parent_id === form.id);
-  const parentOptions = (categories ?? []).filter((c) => c.parent_id === null && c.id !== form.id);
-
-  const renderRow = (cat: CategoryAdmin, depth: number) => (
-    <tr key={cat.id} className="hover:bg-page/60">
-      <Td>
-        <div className="flex items-center gap-2" style={{ paddingLeft: depth * 24 }}>
-          {depth > 0 && <span className="text-ink-muted">└</span>}
-          <span className={depth === 0 ? "font-medium" : ""}>{cat.name}</span>
-          {!cat.is_active && <span className="chip bg-gray-100 py-0 text-[11px] text-gray-500">已停用</span>}
-        </div>
-      </Td>
-      <Td className="w-20 text-ink-muted">{cat.sort_order}</Td>
-      <Td className="w-24">
-        <ToggleButton checked={cat.is_active} disabled={busyId === cat.id} onChange={() => void toggleActive(cat)} />
-      </Td>
-      <Td className="w-24 text-ink-muted">{cat.product_count}</Td>
-      <Td className="w-56">
-        <div className="flex items-center gap-1 text-xs">
-          <button type="button" className="rounded-full px-2.5 py-1.5 text-accent hover:bg-accent/10" onClick={() => openEdit(cat)}>
-            编辑
-          </button>
-          {depth === 0 && (
-            <button type="button" className="rounded-full px-2.5 py-1.5 text-brand hover:bg-brand-soft" onClick={() => openCreate(cat)}>
-              新增子分类
-            </button>
+  const columns: TableProps<CategoryAdmin>["columns"] = [
+    {
+      title: "分类名称",
+      key: "name",
+      render: (_, c) => {
+        const isChild = c.parent_id !== null;
+        return (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, paddingLeft: isChild ? 18 : 0 }}>
+            {isChild && <span style={{ color: "rgba(0,0,0,.25)" }}>└</span>}
+            <span style={{ fontWeight: 500 }}>{c.name}</span>
+          </span>
+        );
+      },
+    },
+    {
+      title: "层级",
+      key: "level",
+      width: 90,
+      render: (_, c) =>
+        c.level === 2 ? <Tag color="purple">二级</Tag> : <Tag color="blue">一级</Tag>,
+    },
+    {
+      title: "排序值",
+      dataIndex: "sort_order",
+      width: 90,
+      render: (v: number) => <span className="adm-mono">{v}</span>,
+    },
+    {
+      title: "状态",
+      key: "is_active",
+      width: 148,
+      render: (_, c) => (
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <Switch
+            size="small"
+            checked={c.is_active}
+            loading={togglingId === c.id}
+            aria-label={`${c.is_active ? "停用" : "启用"}分类 ${c.name}`}
+            onChange={(checked) => void toggleActive(c, checked)}
+          />
+          {c.is_active ? (
+            <span style={{ color: "#389e0d", fontSize: 12.5 }}>
+              <i className="adm-dot adm-dot-green" />
+              启用
+            </span>
+          ) : (
+            <span style={{ color: "rgba(0,0,0,.45)", fontSize: 12.5 }}>
+              <i className="adm-dot adm-dot-gray" />
+              停用
+            </span>
           )}
-          <button type="button" className="rounded-full px-2.5 py-1.5 text-danger hover:bg-red-50" onClick={() => setDeleting(cat)}>
+        </span>
+      ),
+    },
+    {
+      title: "商品数",
+      dataIndex: "product_count",
+      width: 100,
+      render: (v: number, c) => (
+        <button
+          type="button"
+          className="adm-link"
+          style={{ border: "none", background: "none", padding: 0, font: "inherit", cursor: "pointer" }}
+          onClick={() => navigate(`/admin/products?category_id=${c.id}`)}
+        >
+          {v} 个
+        </button>
+      ),
+    },
+    {
+      title: "创建时间",
+      dataIndex: "created_at",
+      width: 160,
+      render: (v: string) => (
+        <span className="adm-mono" style={{ fontSize: 12.5, color: "rgba(0,0,0,.65)" }}>
+          {formatDateTime(v)}
+        </span>
+      ),
+    },
+    {
+      title: "操作",
+      key: "ops",
+      width: 130,
+      render: (_, c) => (
+        <div className="adm-ops">
+          <Button type="link" size="small" onClick={() => openEdit(c)}>
+            编辑
+          </Button>
+          <Button type="link" size="small" danger onClick={() => remove(c)}>
             删除
-          </button>
+          </Button>
         </div>
-      </Td>
-    </tr>
-  );
+      ),
+    },
+  ];
 
   return (
-    <div>
-      <PageHeader
+    <>
+      <AdminPageHead
         title="分类管理"
-        subtitle="分类最多两级；停用一级分类后，其子分类不会在前台展示"
-        actions={
-          <button type="button" className="btn-primary" onClick={() => openCreate()}>
-            <Plus className="h-4 w-4" />
-            新增一级分类
-          </button>
+        sub="维护两级分类：名称、上级分类、排序与启停。停用后前台入口隐藏，但不会改变该分类下商品的状态"
+        extra={
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+            新增分类
+          </Button>
         }
       />
 
-      {isLoading ? (
-        <Skeleton className="h-80 w-full" />
-      ) : isError ? (
-        <ErrorBlock message="分类加载失败" onRetry={() => void refetch()} />
-      ) : (
-        <TableWrap>
-          <thead>
-            <tr>
-              <Th>名称</Th>
-              <Th className="w-20">排序</Th>
-              <Th className="w-24">启用</Th>
-              <Th className="w-24">商品数</Th>
-              <Th className="w-56">操作</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {tree.length === 0 ? (
-              <TableEmpty colSpan={5}>还没有分类，点击右上角「新增一级分类」开始创建</TableEmpty>
-            ) : (
-              tree.flatMap(({ top, children }) => [renderRow(top, 0), ...children.map((c) => renderRow(c, 1))])
-            )}
-          </tbody>
-        </TableWrap>
-      )}
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 16 }}
+        message="分类为两级结构（数据库 v3.0）：一级分类用于首页入口与筛选分组，商品只能挂在叶子分类（没有子分类的一级分类，或二级分类）；有子分类或仍有商品的分类不可删除；停用不影响商品状态但前台隐藏入口与筛选。"
+      />
+
+      <Card
+        className="adm-card"
+        title="分类列表"
+        extra={<span className="adm-card-extra-muted">共 {categories.length} 个分类</span>}
+      >
+        <Table<CategoryAdmin>
+          rowKey="id"
+          columns={columns}
+          dataSource={ordered.map((x) => x.row)}
+          loading={categoriesQuery.isLoading}
+          pagination={false}
+          scroll={{ x: 860 }}
+          locale={{
+            emptyText: (
+              <div className="adm-empty-box">
+                <div style={{ color: "rgba(0,0,0,.65)" }}>暂无分类</div>
+                <div style={{ fontSize: 12.5, color: "rgba(0,0,0,.45)", marginTop: 4 }}>
+                  点击右上角「新增分类」创建第一个分类
+                </div>
+              </div>
+            ),
+          }}
+        />
+      </Card>
 
       <Modal
-        open={formOpen}
-        onClose={() => setFormOpen(false)}
-        title={form.mode === "edit" ? "编辑分类" : form.mode === "child" ? "新增子分类" : "新增一级分类"}
-        size="sm"
-        footer={
-          <>
-            <button type="button" className="btn-ghost border border-line" onClick={() => setFormOpen(false)} disabled={saving}>
-              取消
-            </button>
-            <button type="button" className="btn-primary" onClick={() => void submit()} disabled={saving}>
-              {saving && <Spinner className="h-4 w-4" />}
-              保存
-            </button>
-          </>
-        }
+        open={modalOpen}
+        title={editing ? "编辑分类" : "新增分类"}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={saving}
+        onOk={() => void submit()}
+        onCancel={() => {
+          if (!saving) setModalOpen(false);
+        }}
+        destroyOnHidden
+        width={480}
       >
-        <div className="space-y-3">
-          <Field label="分类名称" required error={nameError}>
-            <input
-              className="input"
-              maxLength={30}
-              placeholder="如：亚克力制品"
-              value={form.name}
-              onChange={(e) => {
-                setForm((f) => ({ ...f, name: e.target.value }));
-                setNameError(null);
-              }}
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 14 }}
+          message="上级分类留空即为一级分类；二级分类必须挂在启用中的一级分类下。分类名称同级唯一，最多 30 字。"
+        />
+        <Form form={form} layout="vertical" requiredMark={false}>
+          <Form.Item
+            label="上级分类"
+            name="parent_id"
+            validateStatus={formErrors.parent_id ? "error" : undefined}
+            help={formErrors.parent_id}
+          >
+            <Select
+              allowClear
+              placeholder="留空为一级分类"
+              options={parentOptions}
+              optionFilterProp="label"
+              showSearch
             />
-          </Field>
-          {form.mode === "edit" ? (
-            <Field
-              label="上级分类"
-              hint={
-                editingHasChildren
-                  ? "该分类下已有子分类，修改上级分类可能受层级限制"
-                  : "选择「无」表示一级分类；子分类只能挂在一级分类下"
-              }
-            >
-              <select
-                className="input"
-                value={form.parent_id ?? ""}
-                onChange={(e) => setForm((f) => ({ ...f, parent_id: e.target.value ? Number(e.target.value) : null }))}
-              >
-                <option value="">无（一级分类）</option>
-                {parentOptions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          ) : form.mode === "child" ? (
-            <Field label="上级分类">
-              <input className="input" value={parentName} disabled />
-            </Field>
-          ) : null}
-          <Field label="排序值" hint="数字越小越靠前（0–9999）">
-            <input
-              className="input"
-              type="number"
-              min={0}
-              max={9999}
-              value={form.sort_order}
-              onChange={(e) => setForm((f) => ({ ...f, sort_order: e.target.value }))}
-            />
-          </Field>
-          {form.mode === "edit" && (
-            <div className="flex items-center justify-between rounded-xl bg-page px-3.5 py-3">
-              <div>
-                <div className="text-sm font-medium">启用分类</div>
-                <div className="text-xs text-ink-muted">停用后前台不展示该分类及其子分类</div>
-              </div>
-              <Switch checked={form.is_active} onChange={(v) => setForm((f) => ({ ...f, is_active: v }))} />
-            </div>
-          )}
-        </div>
+          </Form.Item>
+          <Form.Item
+            label="分类名称"
+            name="name"
+            validateStatus={formErrors.name ? "error" : undefined}
+            help={formErrors.name}
+            rules={[
+              { required: true, whitespace: true, message: "请输入分类名称" },
+              { max: 30, message: "分类名称最多 30 字" },
+            ]}
+          >
+            <Input maxLength={30} placeholder="如：徽章挂件" showCount />
+          </Form.Item>
+          <Form.Item
+            label="排序值"
+            name="sort_order"
+            extra="0–9999，数值越小越靠前；同值按 ID 升序"
+            validateStatus={formErrors.sort_order ? "error" : undefined}
+            help={formErrors.sort_order}
+            rules={[
+              { required: true, message: "请输入排序值" },
+              { type: "number", min: 0, max: 9999, message: "排序值须为 0–9999 的整数" },
+            ]}
+          >
+            <InputNumber min={0} max={9999} precision={0} style={{ width: "100%" }} placeholder="0–9999" />
+          </Form.Item>
+          <Form.Item
+            label="状态"
+            name="is_active"
+            valuePropName="checked"
+            validateStatus={formErrors.is_active ? "error" : undefined}
+            help={formErrors.is_active}
+            extra="停用后前台分类入口、筛选与商品编辑页下拉隐藏；商品状态不变"
+          >
+            <Switch checkedChildren="启用" unCheckedChildren="停用" />
+          </Form.Item>
+        </Form>
       </Modal>
-
-      <ConfirmDialog
-        open={!!deleting}
-        title="删除分类"
-        description={deleting ? `确定删除分类「${deleting.name}」吗？有子分类或商品时无法删除。` : ""}
-        confirmText="确认删除"
-        danger
-        loading={saving}
-        onCancel={() => setDeleting(null)}
-        onConfirm={() => void confirmDelete()}
-      />
-    </div>
+    </>
   );
 }

@@ -8,6 +8,7 @@ const CTA_LABEL: Record<BannerLinkType, string> = {
   product: "查看商品",
   category: "去逛逛",
   presale: "进入预售专区",
+  external: "查看详情",
 };
 
 const THEME_STYLE: Record<BannerTheme, string> = {

@@ -1,310 +1,560 @@
-import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search, UserCheck, UserX } from "lucide-react";
-import { ApiError } from "@/api/http";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Alert,
+  App as AntdApp,
+  Button,
+  Card,
+  Drawer,
+  Input,
+  Select,
+  Skeleton,
+  Switch,
+  Table,
+  Tabs,
+  type TableProps,
+} from "antd";
+import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { adminOpsApi } from "@/api/adminOps";
 import { adminOrderApi } from "@/api/adminOrders";
-import { ConfirmDialog, ErrorBlock, Modal, Pagination, Skeleton } from "@/components/ui";
-import { PageHeader, TableEmpty, TableWrap, Td, Th } from "@/components/admin/AdminUI";
-import { OrderStatusBadge } from "@/components/storefront/Badges";
-import { ADMIN_PAGE_SIZE } from "@/lib/constants";
-import { formatDateTime } from "@/lib/time";
+import { adminMsg } from "@/app/admin";
+import { AdminAccountsPanel } from "@/components/admin/AdminAccountsPanel";
+import {
+  AdminPageHead,
+  OrderStatusTag,
+  UserStatusText,
+  emptyText,
+  errorText,
+} from "@/components/admin/AdminShared";
 import { formatYuan } from "@/lib/money";
-import { toast } from "@/stores/toast";
-import type { Customer } from "@/types/admin";
+import { formatDateTime } from "@/lib/time";
+import { useAdminAuthStore } from "@/stores/adminAuth";
+import type { Customer, UserStatus } from "@/types";
+
+const PAGE_SIZE = 8;
+
+const STATUS_OPTIONS = [
+  { value: "", label: "全部状态" },
+  { value: "active", label: "启用" },
+  { value: "disabled", label: "已禁用" },
+];
 
 export function CustomersPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [sp, setSp] = useSearchParams();
-  const keywordFromUrl = sp.get("keyword") ?? "";
-  const userIdFromUrl = sp.get("user_id") ? Number(sp.get("user_id")) : null;
-  const [keywordInput, setKeywordInput] = useState(keywordFromUrl);
-  const [status, setStatus] = useState("");
-  const [page, setPage] = useState(1);
-  const [detailId, setDetailId] = useState<number | null>(userIdFromUrl);
-  const [confirmTarget, setConfirmTarget] = useState<Customer | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { modal } = AntdApp.useApp();
+  const admin = useAdminAuthStore((s) => s.admin);
+  const isSuper = admin?.role === "super_admin";
+  const [searchParams, setSearchParams] = useSearchParams();
+  const warnedRef = useRef(false);
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin-customers", keywordFromUrl, status, page],
+  const keyword = searchParams.get("keyword") ?? "";
+  const status = (searchParams.get("status") ?? "") as UserStatus | "";
+  const page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
+  const tabParam = searchParams.get("tab") ?? "";
+  const activeTab: "users" | "admins" = isSuper && tabParam === "admins" ? "admins" : "users";
+
+  // 运营尝试访问管理员账号 Tab → 提示并回退用户列表
+  useEffect(() => {
+    if (tabParam === "admins" && !isSuper) {
+      if (!warnedRef.current) {
+        warnedRef.current = true;
+        adminMsg.warning("仅超级管理员可查看管理员账号");
+      }
+      const next = new URLSearchParams(searchParams);
+      next.delete("tab");
+      setSearchParams(next, { replace: true });
+    }
+  }, [tabParam, isSuper, searchParams, setSearchParams]);
+
+  const [draft, setDraft] = useState({ keyword, status });
+  useEffect(() => {
+    setDraft({ keyword, status });
+  }, [keyword, status]);
+
+  const updateParams = (patch: Record<string, string | null>, resetPage = true) => {
+    const next = new URLSearchParams(searchParams);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === null || v === "") next.delete(k);
+      else next.set(k, v);
+    }
+    if (resetPage) next.delete("page");
+    setSearchParams(next);
+  };
+
+  const switchTab = (key: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (key === "admins") next.set("tab", "admins");
+    else next.delete("tab");
+    setSearchParams(next);
+  };
+
+  const customersQuery = useQuery({
+    queryKey: ["admin", "customers", keyword, status, page],
     queryFn: () =>
       adminOpsApi.customers({
-        keyword: keywordFromUrl || undefined,
+        keyword: keyword || undefined,
         status: status || undefined,
         page,
-        page_size: ADMIN_PAGE_SIZE,
+        page_size: PAGE_SIZE,
       }),
+    enabled: activeTab === "users",
+  });
+  const data = customersQuery.data;
+
+  const accountsCountQuery = useQuery({
+    queryKey: ["admin", "accounts"],
+    queryFn: adminOpsApi.accounts,
+    enabled: isSuper,
   });
 
-  const { data: detail, isLoading: detailLoading } = useQuery({
-    queryKey: ["admin-customer", detailId],
-    queryFn: () => adminOpsApi.customer(detailId as number),
-    enabled: detailId !== null,
-  });
+  const refresh = async (userId?: number) => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["admin", "customers"] }),
+      userId != null
+        ? queryClient.invalidateQueries({ queryKey: ["admin", "customer", userId] })
+        : Promise.resolve(),
+      userId != null
+        ? queryClient.invalidateQueries({ queryKey: ["admin", "customer-orders", userId] })
+        : Promise.resolve(),
+    ]);
+  };
 
-  const { data: recentOrders, isLoading: ordersLoading } = useQuery({
-    queryKey: ["admin-customer-orders", detailId],
-    queryFn: () => adminOrderApi.list({ user_id: detailId as number, page: 1, page_size: 5 }),
-    enabled: detailId !== null,
-  });
-
-  const submitSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    const next = new URLSearchParams();
-    if (keywordInput.trim()) next.set("keyword", keywordInput.trim());
-    setSp(next);
-    setPage(1);
+  const submitFilters = () => {
+    updateParams({
+      keyword: draft.keyword.trim() || null,
+      status: draft.status || null,
+    });
   };
 
   const resetFilters = () => {
-    setKeywordInput("");
-    setStatus("");
-    setPage(1);
-    setSp(new URLSearchParams());
+    setDraft({ keyword: "", status: "" });
+    const next = new URLSearchParams(searchParams);
+    next.delete("keyword");
+    next.delete("status");
+    next.delete("page");
+    setSearchParams(next);
   };
 
-  const confirmToggle = async () => {
-    if (!confirmTarget) return;
-    const nextStatus = confirmTarget.status === "active" ? "disabled" : "active";
-    setBusy(true);
-    try {
-      await adminOpsApi.updateCustomerStatus(confirmTarget.id, nextStatus);
-      toast.success(nextStatus === "disabled" ? "用户已禁用" : "用户已启用");
-      setConfirmTarget(null);
-      void queryClient.invalidateQueries({ queryKey: ["admin-customers"] });
-      void queryClient.invalidateQueries({ queryKey: ["admin-customer", confirmTarget.id] });
-      void queryClient.invalidateQueries({ queryKey: ["admin-customer-orders", confirmTarget.id] });
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "操作失败，请稍后重试");
-      setConfirmTarget(null);
-    } finally {
-      setBusy(false);
-    }
+  const hasFilter = !!keyword || !!status;
+
+  // ------------------------------ 启停用户 ------------------------------
+  const [togglingId, setTogglingId] = useState<number | null>(null);
+
+  const requestToggle = (c: Customer) => {
+    const disabling = c.status === "active";
+    const label = `${c.nickname || "未设置昵称"}（${c.email ?? "—"}）`;
+    modal.confirm({
+      title: disabling ? "禁用用户" : "启用用户",
+      content: disabling
+        ? `确定禁用用户 ${label} 吗？禁用后该用户将无法登录，现有登录令牌立即失效；历史订单不受影响。`
+        : `确定启用用户 ${label} 吗？启用后该用户可重新登录并下单，历史订单不受影响。`,
+      okText: disabling ? "确认禁用" : "确认启用",
+      okButtonProps: disabling ? { danger: true } : undefined,
+      cancelText: "取消",
+      onOk: async () => {
+        setTogglingId(c.id);
+        try {
+          await adminOpsApi.updateCustomerStatus(c.id, disabling ? "disabled" : "active");
+          adminMsg.success(disabling ? "用户已禁用，现有令牌已失效" : "用户已启用");
+          await refresh(c.id);
+        } catch (e) {
+          adminMsg.error(errorText(e, "操作失败，请稍后重试"));
+          await refresh(c.id);
+        } finally {
+          setTogglingId(null);
+        }
+      },
+    });
   };
+
+  // ------------------------------ 用户详情抽屉 ------------------------------
+  const [detailId, setDetailId] = useState<number | null>(null);
+
+  const detailQuery = useQuery({
+    queryKey: ["admin", "customer", detailId],
+    queryFn: () => adminOpsApi.customer(detailId as number),
+    enabled: detailId !== null,
+  });
+  const detail = detailQuery.data;
+
+  const recentOrdersQuery = useQuery({
+    queryKey: ["admin", "customer-orders", detailId],
+    queryFn: () =>
+      adminOrderApi.list({ user_id: detailId as number, page: 1, page_size: 5 }),
+    enabled: detailId !== null,
+  });
+
+  const columns: TableProps<Customer>["columns"] = [
+    {
+      title: "昵称",
+      dataIndex: "nickname",
+      width: 130,
+      render: (v: string) => <span className="adm-cell-title">{v || "未设置昵称"}</span>,
+    },
+    {
+      title: "邮箱",
+      dataIndex: "email",
+      render: (v: string | null) => <span>{v || "—"}</span>,
+    },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 150,
+      render: (_: unknown, c) => (
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Switch
+            size="small"
+            checked={c.status === "active"}
+            loading={togglingId === c.id}
+            onChange={() => requestToggle(c)}
+            aria-label={`切换用户 ${c.email ?? c.id} 的启用状态`}
+          />
+          <UserStatusText status={c.status} />
+        </div>
+      ),
+    },
+    {
+      title: "订单数",
+      dataIndex: "order_count",
+      width: 84,
+      render: (v: number) => <span className="adm-mono">{v}</span>,
+    },
+    {
+      title: "累计实付",
+      dataIndex: "total_paid_amount",
+      width: 116,
+      render: (v: number) => (
+        <span className="adm-mono" style={{ fontWeight: 500 }}>
+          {formatYuan(v)}
+        </span>
+      ),
+    },
+    {
+      title: "注册时间",
+      dataIndex: "created_at",
+      width: 148,
+      render: (v: string) => (
+        <span style={{ fontSize: 12.5, color: "rgba(0,0,0,.45)", whiteSpace: "nowrap" }}>
+          {formatDateTime(v)}
+        </span>
+      ),
+    },
+    {
+      title: "最近登录",
+      dataIndex: "last_login_at",
+      width: 148,
+      render: (v: string | null) => (
+        <span style={{ fontSize: 12.5, color: "rgba(0,0,0,.45)", whiteSpace: "nowrap" }}>
+          {formatDateTime(v)}
+        </span>
+      ),
+    },
+    {
+      title: "操作",
+      key: "actions",
+      width: 116,
+      render: (_: unknown, c) => (
+        <div className="adm-ops">
+          <Button type="link" size="small" onClick={() => setDetailId(c.id)}>
+            详情
+          </Button>
+          {c.status === "active" ? (
+            <Button type="link" size="small" danger onClick={() => requestToggle(c)}>
+              禁用
+            </Button>
+          ) : (
+            <Button
+              type="link"
+              size="small"
+              style={{ color: "#389e0d" }}
+              onClick={() => requestToggle(c)}
+            >
+              启用
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const tabItems = useMemo(() => {
+    const items = [
+      {
+        key: "users",
+        label: (
+          <span>
+            用户列表
+            {data ? <span className="adm-tab-count">{data.total}</span> : null}
+          </span>
+        ),
+      },
+    ];
+    if (isSuper) {
+      items.push({
+        key: "admins",
+        label: (
+          <span>
+            管理员账号
+            {accountsCountQuery.data ? (
+              <span className="adm-tab-count">{accountsCountQuery.data.length}</span>
+            ) : null}
+          </span>
+        ),
+      });
+    }
+    return items;
+  }, [data, isSuper, accountsCountQuery.data]);
 
   return (
     <div>
-      <PageHeader title="用户管理" subtitle="查看买家资料与消费统计，禁用后该用户将无法登录和下单" />
+      <AdminPageHead
+        title="用户管理"
+        sub="前台用户列表（启用 / 禁用）与管理员账号（仅超管可见）"
+      />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-card bg-white p-4 shadow-soft">
-        <form onSubmit={submitSearch} className="flex items-end gap-2">
-          <div>
-            <label className="label mb-1 text-xs">关键词</label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-              <input
-                className="input h-10 w-60 pl-8"
-                placeholder="邮箱 / 昵称"
-                value={keywordInput}
-                onChange={(e) => setKeywordInput(e.target.value)}
-              />
+      <Card className="adm-card" styles={{ body: { padding: "4px 16px 16px" } }}>
+        <Tabs activeKey={activeTab} onChange={switchTab} items={tabItems} />
+
+        {activeTab === "admins" && isSuper ? (
+          <AdminAccountsPanel />
+        ) : (
+          <>
+            <div className="adm-toolbar" style={{ marginBottom: 14 }}>
+              <div className="adm-field" style={{ flex: "1 1 220px", maxWidth: 300 }}>
+                <label>关键词</label>
+                <Input
+                  allowClear
+                  maxLength={60}
+                  placeholder="邮箱 / 昵称"
+                  prefix={<SearchOutlined style={{ color: "rgba(0,0,0,.25)" }} />}
+                  value={draft.keyword}
+                  onChange={(e) => setDraft((d) => ({ ...d, keyword: e.target.value }))}
+                  onPressEnter={submitFilters}
+                />
+              </div>
+              <div className="adm-field" style={{ width: 140 }}>
+                <label>状态</label>
+                <Select
+                  style={{ width: "100%" }}
+                  value={draft.status}
+                  options={STATUS_OPTIONS}
+                  onChange={(v) => setDraft((d) => ({ ...d, status: v }))}
+                />
+              </div>
+              <Button type="primary" icon={<SearchOutlined />} onClick={submitFilters}>
+                查询
+              </Button>
+              <Button icon={<ReloadOutlined />} onClick={resetFilters} disabled={!hasFilter}>
+                重置
+              </Button>
             </div>
-          </div>
-          <button type="submit" className="btn-soft">
-            查询
-          </button>
-        </form>
-        <div>
-          <label className="label mb-1 text-xs">状态</label>
-          <select
-            className="input h-10 w-36"
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">全部</option>
-            <option value="active">正常</option>
-            <option value="disabled">已禁用</option>
-          </select>
-        </div>
-        {(keywordFromUrl || keywordInput || status) && (
-          <button type="button" className="btn-ghost min-h-[40px] px-3 text-xs text-ink-muted" onClick={resetFilters}>
-            重置筛选
-          </button>
+
+            {customersQuery.isError ? (
+              <Alert
+                type="error"
+                showIcon
+                style={{ marginBottom: 12 }}
+                message="用户列表加载失败"
+                description={errorText(customersQuery.error, "请稍后重试")}
+                action={
+                  <Button size="small" onClick={() => void customersQuery.refetch()}>
+                    重试
+                  </Button>
+                }
+              />
+            ) : null}
+
+            <Table<Customer>
+              rowKey="id"
+              size="middle"
+              loading={customersQuery.isLoading || customersQuery.isFetching}
+              columns={columns}
+              dataSource={data?.items ?? []}
+              scroll={{ x: 1020 }}
+              locale={{
+                emptyText: emptyText(
+                  hasFilter ? "没有符合条件的用户" : "还没有前台用户",
+                  hasFilter ? "试试调整筛选条件" : undefined,
+                ),
+              }}
+              pagination={{
+                current: page,
+                pageSize: PAGE_SIZE,
+                total: data?.total ?? 0,
+                showSizeChanger: false,
+                showTotal: (t) => `共 ${t} 位用户`,
+                onChange: (p) => updateParams({ page: p > 1 ? String(p) : null }, false),
+              }}
+            />
+          </>
         )}
-      </div>
+      </Card>
 
-      {isLoading ? (
-        <Skeleton className="h-80 w-full" />
-      ) : isError ? (
-        <ErrorBlock message="用户加载失败" onRetry={() => void refetch()} />
-      ) : (
-        <>
-          <TableWrap>
-            <thead>
-              <tr>
-                <Th>邮箱</Th>
-                <Th>昵称</Th>
-                <Th className="w-24">状态</Th>
-                <Th className="w-20">订单数</Th>
-                <Th className="w-32">累计实付</Th>
-                <Th className="w-40">注册时间</Th>
-                <Th className="w-40">最近登录</Th>
-                <Th className="w-40">操作</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {!data || data.items.length === 0 ? (
-                <TableEmpty colSpan={8}>没有符合条件的用户</TableEmpty>
-              ) : (
-                data.items.map((c) => (
-                  <tr key={c.id} className="hover:bg-page/60">
-                    <Td className="font-medium">{c.email}</Td>
-                    <Td>{c.nickname}</Td>
-                    <Td>
-                      {c.status === "active" ? (
-                        <span className="chip bg-green-50 text-green-700">正常</span>
-                      ) : (
-                        <span className="chip bg-red-50 text-red-600">已禁用</span>
-                      )}
-                    </Td>
-                    <Td className="text-ink-muted">{c.order_count}</Td>
-                    <Td className="font-medium">{formatYuan(c.total_paid_amount)}</Td>
-                    <Td className="whitespace-nowrap text-xs text-ink-muted">{formatDateTime(c.created_at)}</Td>
-                    <Td className="whitespace-nowrap text-xs text-ink-muted">{formatDateTime(c.last_login_at)}</Td>
-                    <Td>
-                      <div className="flex items-center gap-1 text-xs">
-                        <button
-                          type="button"
-                          className="rounded-full px-2.5 py-1.5 text-accent hover:bg-accent/10"
-                          onClick={() => setDetailId(c.id)}
-                        >
-                          详情
-                        </button>
-                        <button
-                          type="button"
-                          className={`rounded-full px-2.5 py-1.5 ${c.status === "active" ? "text-danger hover:bg-red-50" : "text-success hover:bg-green-50"}`}
-                          onClick={() => setConfirmTarget(c)}
-                        >
-                          {c.status === "active" ? "禁用" : "启用"}
-                        </button>
-                      </div>
-                    </Td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </TableWrap>
-          {data && <Pagination page={page} pageSize={ADMIN_PAGE_SIZE} total={data.total} onChange={setPage} />}
-        </>
-      )}
-
-      {/* 详情抽屉（居中弹层） */}
-      <Modal
+      {/* 用户详情抽屉 */}
+      <Drawer
+        title="用户详情"
+        width={460}
         open={detailId !== null}
         onClose={() => setDetailId(null)}
-        title="用户详情"
-        size="lg"
         footer={
-          detail && (
-            <>
-              <button
-                type="button"
-                className={`btn min-h-[40px] ${detail.status === "active" ? "border border-line text-danger hover:bg-red-50" : "btn-soft"}`}
-                onClick={() => setConfirmTarget(detail)}
-              >
-                {detail.status === "active" ? <UserX className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
-                {detail.status === "active" ? "禁用该用户" : "启用该用户"}
-              </button>
-              <Link to={`/admin/orders?user_id=${detail.id}`} className="btn-primary" onClick={() => setDetailId(null)}>
-                查看该用户订单
-              </Link>
-            </>
-          )
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <Button onClick={() => setDetailId(null)}>关闭</Button>
+            <Button
+              type="primary"
+              disabled={!detail}
+              onClick={() => {
+                if (!detail) return;
+                setDetailId(null);
+                navigate(`/admin/orders?user_id=${detail.id}`);
+              }}
+            >
+              查看该用户订单
+            </Button>
+          </div>
         }
       >
-        {detailLoading || !detail ? (
-          <Skeleton className="h-48 w-full" />
+        {detailQuery.isError ? (
+          <Alert
+            type="error"
+            showIcon
+            message="用户详情加载失败"
+            description={errorText(detailQuery.error, "请稍后重试")}
+          />
+        ) : detailQuery.isLoading || !detail ? (
+          <Skeleton active paragraph={{ rows: 6 }} />
         ) : (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3">
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-soft text-lg font-bold text-brand">
-                {(detail.nickname || detail.email).slice(0, 1).toUpperCase()}
+          <>
+            <div className="adm-user-head">
+              <span className="adm-user-avatar">
+                {(detail.nickname || detail.email || "用").slice(0, 1).toUpperCase()}
               </span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-base font-bold">{detail.nickname}</span>
-                  {detail.status === "active" ? (
-                    <span className="chip bg-green-50 text-green-700">正常</span>
-                  ) : (
-                    <span className="chip bg-red-50 text-red-600">已禁用</span>
-                  )}
+              <div className="info">
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <b style={{ fontSize: 15 }}>{detail.nickname || "未设置昵称"}</b>
+                  <UserStatusText status={detail.status} />
                 </div>
-                <div className="text-sm text-ink-muted">{detail.email}</div>
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-3 rounded-xl bg-page p-3.5 text-sm">
-              <div>
-                <div className="text-xs text-ink-muted">订单数（不含已取消）</div>
-                <div className="mt-1 text-lg font-bold">{detail.order_count}</div>
-              </div>
-              <div>
-                <div className="text-xs text-ink-muted">累计实付</div>
-                <div className="mt-1 text-lg font-bold text-brand">{formatYuan(detail.total_paid_amount)}</div>
-              </div>
-              <div>
-                <div className="text-xs text-ink-muted">用户 ID</div>
-                <div className="mt-1 text-lg font-bold">#{detail.id}</div>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-              <div className="flex justify-between gap-3">
-                <span className="text-ink-muted">注册时间</span>
-                <span>{formatDateTime(detail.created_at)}</span>
-              </div>
-              <div className="flex justify-between gap-3">
-                <span className="text-ink-muted">最近登录</span>
-                <span>{formatDateTime(detail.last_login_at)}</span>
+                <span className="adm-cell-sub" style={{ display: "block" }}>
+                  {detail.email || "—"}
+                </span>
               </div>
             </div>
 
-            <div>
-              <div className="mb-2 text-sm font-semibold">最近 5 笔订单</div>
-              {ordersLoading ? (
-                <Skeleton className="h-24 w-full" />
-              ) : !recentOrders || recentOrders.items.length === 0 ? (
-                <div className="rounded-xl bg-page px-4 py-6 text-center text-sm text-ink-muted">该用户还没有订单</div>
-              ) : (
-                <div className="divide-y divide-line rounded-xl border border-line">
-                  {recentOrders.items.map((o) => (
-                    <Link
-                      key={o.order_no}
-                      to={`/admin/orders/${o.order_no}`}
-                      className="flex items-center gap-3 px-3.5 py-2.5 text-sm hover:bg-page"
-                      onClick={() => setDetailId(null)}
+            <div className="adm-stat-mini">
+              <div className="sm">
+                <span>订单数（含已退款）</span>
+                <b>{detail.order_count}</b>
+              </div>
+              <div className="sm">
+                <span>累计实付</span>
+                <b style={{ color: "#1677ff" }}>{formatYuan(detail.total_paid_amount)}</b>
+              </div>
+            </div>
+
+            <div className="adm-drawer-list" style={{ marginBottom: 12 }}>
+              <div className="row">
+                <span>用户 ID</span>
+                <b className="adm-mono">#{detail.id}</b>
+              </div>
+              <div className="row">
+                <span>手机号</span>
+                <b>{detail.phone || "—"}</b>
+              </div>
+              <div className="row">
+                <span>注册时间</span>
+                <b>{formatDateTime(detail.created_at)}</b>
+              </div>
+              <div className="row">
+                <span>最近登录</span>
+                <b>{formatDateTime(detail.last_login_at)}</b>
+              </div>
+            </div>
+
+            <div
+              style={{
+                marginBottom: 16,
+                padding: "8px 10px",
+                borderRadius: 6,
+                background: "#fafafa",
+                fontSize: 12,
+                lineHeight: 1.7,
+                color: "rgba(0,0,0,.45)",
+              }}
+            >
+              累计实付口径：仅统计 paid / shipped / completed 状态订单，不含已取消与已退款。
+            </div>
+
+            <div style={{ marginBottom: 8, fontSize: 14, fontWeight: 600 }}>最近订单</div>
+            {recentOrdersQuery.isLoading ? (
+              <Skeleton active paragraph={{ rows: 3 }} />
+            ) : !recentOrdersQuery.data || recentOrdersQuery.data.items.length === 0 ? (
+              <div
+                style={{
+                  padding: "18px 8px",
+                  borderRadius: 8,
+                  background: "#fafafa",
+                  textAlign: "center",
+                  fontSize: 13,
+                  color: "rgba(0,0,0,.45)",
+                }}
+              >
+                该用户还没有订单
+              </div>
+            ) : (
+              <div style={{ border: "1px solid #f0f0f0", borderRadius: 8, overflow: "hidden" }}>
+                {recentOrdersQuery.data.items.map((o) => (
+                  <div
+                    key={o.order_no}
+                    className="adm-row-clickable"
+                    onClick={() => {
+                      setDetailId(null);
+                      navigate(`/admin/orders/${encodeURIComponent(o.order_no)}`);
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "9px 12px",
+                      borderBottom: "1px solid #f0f0f0",
+                      fontSize: 13,
+                    }}
+                  >
+                    <span
+                      className="adm-mono"
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontWeight: 500,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
                     >
-                      <span className="min-w-0 flex-1 truncate font-medium">{o.order_no}</span>
-                      <OrderStatusBadge status={o.status} />
-                      <span className="w-20 text-right text-xs text-ink-muted">
-                        {formatYuan(o.paid_amount > 0 ? o.paid_amount : o.payable_amount)}
-                      </span>
-                      <span className="w-32 text-right text-xs text-ink-muted">{formatDateTime(o.created_at)}</span>
-                    </Link>
-                  ))}
-                </div>
-              )}
+                      {o.order_no}
+                    </span>
+                    <OrderStatusTag status={o.status} refundStatus={o.refund_status} />
+                    <span
+                      className="adm-mono"
+                      style={{
+                        width: 78,
+                        textAlign: "right",
+                        fontSize: 12,
+                        color: "rgba(0,0,0,.65)",
+                      }}
+                    >
+                      {formatYuan(o.paid_amount > 0 ? o.paid_amount : o.payable_amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ marginTop: 6, fontSize: 12, color: "rgba(0,0,0,.45)" }}>
+              仅展示最近 5 笔订单，点击可查看订单详情。
             </div>
-          </div>
+          </>
         )}
-      </Modal>
-
-      <ConfirmDialog
-        open={!!confirmTarget}
-        title={confirmTarget?.status === "active" ? "禁用用户" : "启用用户"}
-        description={
-          confirmTarget?.status === "active"
-            ? `禁用后「${confirmTarget.nickname}（${confirmTarget.email}）」将无法登录和下单，已登录的会话会立即失效。确定禁用吗？`
-            : `启用后「${confirmTarget?.nickname ?? ""}」可以重新登录和下单。确定启用吗？`
-        }
-        confirmText={confirmTarget?.status === "active" ? "确认禁用" : "确认启用"}
-        danger={confirmTarget?.status === "active"}
-        loading={busy}
-        onCancel={() => setConfirmTarget(null)}
-        onConfirm={() => void confirmToggle()}
-      />
+      </Drawer>
     </div>
   );
 }

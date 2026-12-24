@@ -1,56 +1,75 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { Eye, EyeOff, Lock, User as UserIcon } from "lucide-react";
+import { Button, Checkbox, Form, Input } from "antd";
+import { LockOutlined, UserOutlined } from "@ant-design/icons";
 import { ApiError } from "@/api/http";
 import { adminAuthApi } from "@/api/adminAuth";
-import { Field, Spinner } from "@/components/ui";
+import { AdminRoot, adminMsg } from "@/app/admin";
 import { fieldErrorsFromDetails, safeRedirect } from "@/lib/validation";
 import { useAdminAuthStore } from "@/stores/adminAuth";
-import { toast } from "@/stores/toast";
 
-export function AdminLoginPage() {
+const DEMO = {
+  admin: { username: "admin", password: "Admin@123456" },
+  operator: { username: "operator", password: "Operator@123456" },
+};
+
+function AdminLoginInner() {
   const [sp] = useSearchParams();
   const redirect = safeRedirect(sp.get("redirect"), "/admin/dashboard");
   const navigate = useNavigate();
   const admin = useAdminAuthStore((s) => s.admin);
   const setAuth = useAdminAuthStore((s) => s.setAuth);
+  const [form] = Form.useForm<{ username: string; password: string }>();
 
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPwd, setShowPwd] = useState(false);
+  const [remember, setRemember] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
 
   if (admin) return <Navigate to={redirect} replace />;
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (loading) return;
-    const fe: Record<string, string> = {};
-    if (!username.trim()) fe.username = "请输入用户名";
-    if (!password) fe.password = "请输入密码";
-    setErrors(fe);
+  const fillDemo = (role: "admin" | "operator") => {
+    form.setFieldsValue(DEMO[role]);
+    setErrors({});
     setFormError(null);
-    if (Object.keys(fe).length > 0) return;
+  };
+
+  const submit = async (values: { username: string; password: string }) => {
+    if (loading) return;
+    setErrors({});
+    setFormError(null);
     setLoading(true);
     try {
-      const pair = await adminAuthApi.login({ username: username.trim(), password });
+      const pair = await adminAuthApi.login({
+        username: values.username.trim(),
+        password: values.password,
+      });
       setAuth(pair);
-      toast.success("登录成功");
+      adminMsg.success(`登录成功，欢迎回来 ${pair.admin.display_name}`);
       navigate(redirect, { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.code === "AUTH_INVALID_CREDENTIALS") setFormError("用户名或密码错误");
-        else if (err.code === "ACCOUNT_DISABLED") setFormError("账号已被禁用，请联系超级管理员");
-        else if (err.code === "RATE_LIMITED") setFormError("尝试次数过多，请 10 分钟后再试");
-        else {
+        if (err.code === "AUTH_INVALID_CREDENTIALS") {
+          setFormError("用户名或密码错误");
+          adminMsg.error("用户名或密码错误");
+        } else if (err.code === "ACCOUNT_DISABLED") {
+          setFormError("账号已被禁用，请联系超级管理员");
+          adminMsg.error("账号已被禁用，请联系超级管理员");
+        } else if (err.code === "RATE_LIMITED") {
+          setFormError("连续失败次数过多，请 10 分钟后再试");
+          adminMsg.error("连续失败次数过多，请 10 分钟后再试");
+        } else {
           const details = fieldErrorsFromDetails(err.details);
-          if (Object.keys(details).length > 0) setErrors(details);
-          else setFormError(err.message);
+          if (Object.keys(details).length > 0) {
+            setErrors(details);
+          } else {
+            setFormError(err.message || "登录失败，请稍后重试");
+            adminMsg.error(err.message || "登录失败，请稍后重试");
+          }
         }
       } else {
         setFormError("登录失败，请稍后重试");
+        adminMsg.error("登录失败，请稍后重试");
       }
     } finally {
       setLoading(false);
@@ -58,68 +77,140 @@ export function AdminLoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#fff0f5] via-[#fff9fb] to-[#f0eeff] px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-5 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-brand to-accent text-xl font-bold text-white">
-            次
-          </div>
-          <h1 className="mt-3 text-xl font-bold">次元小铺 · 管理后台</h1>
-          <p className="mt-1 text-sm text-ink-muted">请使用管理员账号登录</p>
+    <div className="adm-login">
+      <div className="adm-login-left">
+        <div className="adm-login-deco d1" aria-hidden="true" />
+        <div className="adm-login-deco d2" aria-hidden="true" />
+        <div className="adm-login-deco d3" aria-hidden="true" />
+        <div className="adm-login-brand">
+          <span className="adm-logo-mark">次</span>
+          <span>次元小铺 · 管理后台</span>
         </div>
-        <form onSubmit={submit} className="card space-y-4 p-6" noValidate>
+        <div className="adm-login-main">
+          <h1>
+            把每一件周边
+            <br />
+            送到喜欢它的人手里
+          </h1>
+          <p>
+            面向校园与二次元爱好者的周边商城后台：管理分类、商品与预售截单，处理订单发货与退款审核，查看经营数据。
+          </p>
+          <div className="adm-login-feats">
+            <span>数据看板</span>
+            <span>分类管理</span>
+            <span>商品与 SKU</span>
+            <span>订单履约</span>
+            <span>用户管理</span>
+            <span>首页轮播</span>
+          </div>
+        </div>
+        <div className="adm-login-foot">
+          课程设计演示后台 · 全部商品、社团与订单均为虚构示例
+          <br />
+          不接入真实支付与物流 · 图片为程序生成的占位图
+        </div>
+      </div>
+
+      <div className="adm-login-right">
+        <div className="adm-login-box">
+          <h2>管理员登录</h2>
+          <p className="lb-sub">后台账号与前台用户账号隔离，前台令牌不可访问后台接口</p>
+
           {formError && (
-            <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700" role="alert">
+            <div
+              role="alert"
+              style={{
+                marginBottom: 14,
+                padding: "8px 12px",
+                borderRadius: 6,
+                background: "#fff2f0",
+                border: "1px solid #ffccc7",
+                color: "#cf1322",
+                fontSize: 13,
+              }}
+            >
               {formError}
             </div>
           )}
-          <Field label="用户名" error={errors.username}>
-            <div className="relative">
-              <UserIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-              <input
-                className="input pl-9"
+
+          <Form
+            form={form}
+            layout="vertical"
+            requiredMark={false}
+            onFinish={(values) => void submit(values)}
+            autoComplete="off"
+          >
+            <Form.Item
+              label="用户名"
+              name="username"
+              validateStatus={errors.username ? "error" : undefined}
+              help={errors.username}
+              rules={[
+                { required: true, whitespace: true, message: "请输入用户名" },
+                { max: 32, message: "用户名最长 32 位" },
+              ]}
+            >
+              <Input
+                size="large"
+                prefix={<UserOutlined style={{ color: "rgba(0,0,0,.35)" }} />}
+                placeholder="请输入用户名"
                 autoComplete="username"
-                placeholder="管理员用户名"
-                maxLength={32}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
               />
-            </div>
-          </Field>
-          <Field label="密码" error={errors.password}>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-              <input
-                className="input pl-9 pr-10"
-                type={showPwd ? "text" : "password"}
-                autoComplete="current-password"
+            </Form.Item>
+            <Form.Item
+              label="密码"
+              name="password"
+              validateStatus={errors.password ? "error" : undefined}
+              help={errors.password}
+              rules={[{ required: true, message: "请输入密码" }]}
+            >
+              <Input.Password
+                size="large"
+                prefix={<LockOutlined style={{ color: "rgba(0,0,0,.35)" }} />}
                 placeholder="请输入密码"
-                maxLength={64}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
               />
-              <button
-                type="button"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-ink-muted hover:bg-page"
-                onClick={() => setShowPwd((v) => !v)}
-                aria-label={showPwd ? "隐藏密码" : "显示密码"}
-              >
-                {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
+            </Form.Item>
+
+            <div className="adm-login-row">
+              <Checkbox checked={remember} onChange={(e) => setRemember(e.target.checked)}>
+                记住登录状态
+              </Checkbox>
+              <span>连续失败 5 次锁定 10 分钟</span>
             </div>
-          </Field>
-          <button type="submit" className="btn-primary min-h-[46px] w-full text-base" disabled={loading}>
-            {loading && <Spinner className="h-4 w-4" />}
-            登录
-          </button>
-          <p className="text-center text-xs text-ink-muted">忘记密码请联系超级管理员重置</p>
-        </form>
-        <div className="mt-4 text-center">
-          <Link to="/" className="text-sm text-ink-muted hover:text-brand">
-            ← 返回商城前台
-          </Link>
+
+            <Button type="primary" size="large" htmlType="submit" block loading={loading}>
+              登 录
+            </Button>
+          </Form>
+
+          <div className="adm-login-tip">
+            演示环境账号：
+            <br />
+            <b>admin / Admin@123456</b>（超级管理员）
+            <button type="button" onClick={() => fillDemo("admin")}>
+              填入超管
+            </button>
+            <br />
+            <b>operator / Operator@123456</b>（运营）
+            <button type="button" onClick={() => fillDemo("operator")}>
+              填入运营
+            </button>
+          </div>
+
+          <div className="adm-login-back">
+            <Link to="/">← 返回商城前台</Link>
+          </div>
         </div>
       </div>
     </div>
+  );
+}
+
+export function AdminLoginPage() {
+  return (
+    <AdminRoot>
+      <AdminLoginInner />
+    </AdminRoot>
   );
 }

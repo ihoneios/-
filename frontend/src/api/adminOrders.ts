@@ -1,32 +1,16 @@
 import { api } from "@/api/http";
-import type { AdminOrderDetail, AdminOrderList, InventoryLogItem, Paginated } from "@/types/admin";
-
-export interface AdminOrderQuery {
-  keyword?: string;
-  status?: string;
-  refund_status?: string;
-  user_id?: number | null;
-  product_keyword?: string;
-  created_from?: string;
-  created_to?: string;
-  page?: number;
-  page_size?: number;
-}
-
-export interface InventoryLogQuery {
-  sku_id?: number | null;
-  product_id?: number | null;
-  order_no?: string;
-  type?: string;
-  date_from?: string;
-  date_to?: string;
-  page?: number;
-  page_size?: number;
-}
+import type {
+  AdminOrderDetail,
+  AdminOrderListOut,
+  AdminOrderQuery,
+  InventoryLogItem,
+  InventoryLogQuery,
+  Page,
+} from "@/types";
 
 export const adminOrderApi = {
   list: (params: AdminOrderQuery = {}) =>
-    api.get<AdminOrderList>("/admin/orders", { query: { ...params }, auth: "admin" }),
+    api.get<AdminOrderListOut>("/admin/orders", { query: { ...params }, auth: "admin" }),
   get: (orderNo: string) => api.get<AdminOrderDetail>(`/admin/orders/${orderNo}`, { auth: "admin" }),
   ship: (orderNo: string, payload: { tracking_company: string; tracking_no: string }) =>
     api.post<AdminOrderDetail>(`/admin/orders/${orderNo}/ship`, payload, { auth: "admin" }),
@@ -41,5 +25,5 @@ export const adminOrderApi = {
   updateNote: (orderNo: string, admin_note: string | null) =>
     api.patch<AdminOrderDetail>(`/admin/orders/${orderNo}/note`, { admin_note }, { auth: "admin" }),
   inventoryLogs: (params: InventoryLogQuery = {}) =>
-    api.get<Paginated<InventoryLogItem>>("/admin/inventory-logs", { query: { ...params }, auth: "admin" }),
+    api.get<Page<InventoryLogItem>>("/admin/inventory-logs", { query: { ...params }, auth: "admin" }),
 };

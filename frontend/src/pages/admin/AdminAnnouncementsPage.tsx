@@ -1,34 +1,84 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pin, Plus, Search } from "lucide-react";
+import {
+  Alert,
+  App as AntdApp,
+  Button,
+  Card,
+  Input,
+  Modal,
+  Select,
+  Switch,
+  Table,
+  Tag,
+  type TableProps,
+} from "antd";
+import { PlusOutlined, PushpinOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { ApiError } from "@/api/http";
 import { adminOpsApi } from "@/api/adminOps";
-import { ConfirmDialog, ErrorBlock, Field, Modal, Pagination, Skeleton, Spinner, Switch } from "@/components/ui";
-import { MarkdownEditor, PageHeader, TableEmpty, TableWrap, Td, Th } from "@/components/admin/AdminUI";
-import { ADMIN_PAGE_SIZE } from "@/lib/constants";
+import { adminMsg } from "@/app/admin";
+import {
+  AdminPageHead,
+  emptyText,
+  errorText,
+  validationErrors,
+} from "@/components/admin/AdminShared";
 import { formatDateTime, isoToLocalInput, localInputToIso } from "@/lib/time";
-import { toast } from "@/stores/toast";
-import type { AnnouncementAdmin } from "@/types/admin";
+import type { AnnouncementAdmin } from "@/types";
+
+const PAGE_SIZE = 15;
+
+const STATUS_OPTIONS = [
+  { value: "", label: "全部状态" },
+  { value: "true", label: "启用" },
+  { value: "false", label: "停用" },
+];
 
 export function AdminAnnouncementsPage() {
   const queryClient = useQueryClient();
-  const [keywordInput, setKeywordInput] = useState("");
+  const { modal } = AntdApp.useApp();
+
   const [keyword, setKeyword] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"" | "true" | "false">("");
+  const [kwDraft, setKwDraft] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin-announcements", keyword, statusFilter, page],
+  const listQuery = useQuery({
+    queryKey: ["admin", "announcements", keyword, statusFilter, page],
     queryFn: () =>
       adminOpsApi.announcements({
         keyword: keyword || undefined,
         is_active: statusFilter === "" ? undefined : statusFilter === "true",
         page,
-        page_size: ADMIN_PAGE_SIZE,
+        page_size: PAGE_SIZE,
       }),
   });
+  const data = listQuery.data;
 
-  const [open, setOpen] = useState(false);
+  const refresh = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["admin", "announcements"] }),
+      queryClient.invalidateQueries({ queryKey: ["announcements"] }),
+      queryClient.invalidateQueries({ queryKey: ["home"] }),
+    ]);
+  };
+
+  const submitSearch = () => {
+    setKeyword(kwDraft.trim());
+    setPage(1);
+  };
+
+  const resetFilters = () => {
+    setKwDraft("");
+    setKeyword("");
+    setStatusFilter("");
+    setPage(1);
+  };
+
+  const hasFilter = !!keyword || !!statusFilter;
+
+  // ------------------------------ 新增 / 编辑 ------------------------------
+  const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AnnouncementAdmin | null>(null);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -37,17 +87,10 @@ export function AdminAnnouncementsPage() {
   const [publishedAt, setPublishedAt] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState<AnnouncementAdmin | null>(null);
 
   useEffect(() => {
-    if (open) setErrors({});
-  }, [open]);
-
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["admin-announcements"] });
-    void queryClient.invalidateQueries({ queryKey: ["announcements"] });
-    void queryClient.invalidateQueries({ queryKey: ["home"] });
-  };
+    if (formOpen) setErrors({});
+  }, [formOpen]);
 
   const openCreate = () => {
     setEditing(null);
@@ -56,8 +99,10 @@ export function AdminAnnouncementsPage() {
     setIsPinned(false);
     setIsActive(true);
     setPublishedAt("");
-    setOpen(true);
+    setErrors({});
+    setFormOpen(true);
   };
+
   const openEdit = (a: AnnouncementAdmin) => {
     setEditing(a);
     setTitle(a.title);
@@ -65,20 +110,21 @@ export function AdminAnnouncementsPage() {
     setIsPinned(a.is_pinned);
     setIsActive(a.is_active);
     setPublishedAt(isoToLocalInput(a.published_at));
-    setOpen(true);
+    setErrors({});
+    setFormOpen(true);
   };
 
   const submit = async () => {
+    if (saving) return;
     const fe: Record<string, string> = {};
     const t = title.trim();
     if (!t) fe.title = "请填写公告标题";
     else if (t.length > 60) fe.title = "标题最多 60 个字";
     if (!content.trim()) fe.content = "请填写公告正文";
-    const iso = localInputToIso(publishedAt);
-    if (editing) {
-      if (!publishedAt) fe.published_at = "请选择发布时间";
-      else if (!iso) fe.published_at = "发布时间格式不正确";
-    }
+    else if (content.length > 5000) fe.content = "公告正文最多 5000 字";
+    const iso = publishedAt ? localInputToIso(publishedAt) : null;
+    if (publishedAt && !iso) fe.published_at = "发布时间格式不正确";
+    if (editing && !publishedAt) fe.published_at = "请选择发布时间";
     setErrors(fe);
     if (Object.keys(fe).length > 0) return;
 
@@ -92,7 +138,7 @@ export function AdminAnnouncementsPage() {
           is_active: isActive,
           published_at: iso as string,
         });
-        toast.success("公告已更新");
+        adminMsg.success("公告已更新");
       } else {
         await adminOpsApi.createAnnouncement({
           title: t,
@@ -101,246 +147,311 @@ export function AdminAnnouncementsPage() {
           is_active: isActive,
           ...(iso ? { published_at: iso } : {}),
         });
-        toast.success("公告已发布");
+        adminMsg.success("公告已发布");
         setPage(1);
       }
-      setOpen(false);
-      refresh();
+      setFormOpen(false);
+      await refresh();
     } catch (e) {
       if (e instanceof ApiError) {
-        if (e.code === "VALIDATION_ERROR" && Array.isArray(e.details)) {
-          const map: Record<string, string> = {};
-          for (const d of e.details as { field?: string; msg?: string }[]) {
-            if (d.field && d.msg) map[d.field] = d.msg;
+        if (e.code === "ANNOUNCEMENT_NOT_FOUND") {
+          adminMsg.error("公告不存在或已被删除");
+          setFormOpen(false);
+        } else if (e.code === "VALIDATION_ERROR") {
+          const map = validationErrors(e);
+          if (Object.keys(map).length > 0) {
+            setErrors(map);
+          } else {
+            adminMsg.error(errorText(e, "保存失败，请检查填写内容"));
           }
-          if (Object.keys(map).length > 0) setErrors(map);
-          else toast.error(e.message);
-        } else toast.error(e.message);
+        } else {
+          adminMsg.error(errorText(e, "保存失败，请稍后重试"));
+        }
       } else {
-        toast.error("保存失败，请稍后重试");
+        adminMsg.error("保存失败，请稍后重试");
       }
+      await refresh();
     } finally {
       setSaving(false);
     }
   };
 
-  const confirmDelete = async () => {
-    if (!deleting) return;
-    setSaving(true);
-    try {
-      await adminOpsApi.deleteAnnouncement(deleting.id);
-      setDeleting(null);
-      refresh();
-      toast.success("公告已删除");
-    } catch (e) {
-      setDeleting(null);
-      toast.error(e instanceof ApiError ? e.message : "删除失败");
-    } finally {
-      setSaving(false);
-    }
+  // ------------------------------ 删除 ------------------------------
+  const confirmDelete = (a: AnnouncementAdmin) => {
+    modal.confirm({
+      title: "删除公告",
+      content: `确定删除公告「${a.title}」吗？删除后不可恢复。`,
+      okText: "确认删除",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          await adminOpsApi.deleteAnnouncement(a.id);
+          adminMsg.success("公告已删除");
+          await refresh();
+        } catch (e) {
+          adminMsg.error(errorText(e, "删除失败，请稍后重试"));
+          await refresh();
+        }
+      },
+    });
   };
 
   const now = Date.now();
 
+  const columns: TableProps<AnnouncementAdmin>["columns"] = [
+    {
+      title: "标题",
+      dataIndex: "title",
+      render: (_: unknown, a) => (
+        <div style={{ minWidth: 180, maxWidth: 360 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {a.is_pinned ? (
+              <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                <PushpinOutlined /> 置顶
+              </Tag>
+            ) : null}
+            <span className="adm-cell-title">{a.title}</span>
+          </div>
+          <div className="adm-cell-sub">
+            {a.content.replace(/[#*`>\-\n]+/g, " ").trim().slice(0, 60) || "—"}
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: "状态",
+      dataIndex: "is_active",
+      width: 130,
+      render: (_: unknown, a) => {
+        const scheduled = new Date(a.published_at).getTime() > now;
+        return (
+          <div className="adm-cell-tags">
+            {a.is_active ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>}
+            {scheduled ? <Tag color="orange">定时</Tag> : null}
+          </div>
+        );
+      },
+    },
+    {
+      title: "发布时间",
+      dataIndex: "published_at",
+      width: 156,
+      render: (v: string) => (
+        <span style={{ fontSize: 12.5, color: "rgba(0,0,0,.45)", whiteSpace: "nowrap" }}>
+          {formatDateTime(v)}
+        </span>
+      ),
+    },
+    {
+      title: "更新时间",
+      dataIndex: "updated_at",
+      width: 156,
+      render: (v: string) => (
+        <span style={{ fontSize: 12.5, color: "rgba(0,0,0,.45)", whiteSpace: "nowrap" }}>
+          {formatDateTime(v)}
+        </span>
+      ),
+    },
+    {
+      title: "操作",
+      key: "actions",
+      width: 110,
+      render: (_: unknown, a) => (
+        <div className="adm-ops">
+          <Button type="link" size="small" onClick={() => openEdit(a)}>
+            编辑
+          </Button>
+          <Button type="link" size="small" danger onClick={() => confirmDelete(a)}>
+            删除
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div>
-      <PageHeader
+      <AdminPageHead
         title="公告管理"
-        subtitle="启用且已到发布时间的公告会在前台展示；可设置未来时间排期发布"
-        actions={
-          <button type="button" className="btn-primary" onClick={openCreate}>
-            <Plus className="h-4 w-4" />
+        sub="启用且已到发布时间的公告会在前台展示；可设置未来时间排期发布"
+        extra={
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
             新建公告
-          </button>
+          </Button>
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-card bg-white p-4 shadow-soft">
-        <form
-          className="flex items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setKeyword(keywordInput.trim());
-            setPage(1);
-          }}
-        >
-          <div>
-            <label className="label mb-1 text-xs">关键词</label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-              <input
-                className="input h-10 w-56 pl-8"
-                placeholder="搜索公告标题"
-                value={keywordInput}
-                onChange={(e) => setKeywordInput(e.target.value)}
-              />
-            </div>
+      <Card className="adm-card" styles={{ body: { padding: 16 } }}>
+        <div className="adm-toolbar" style={{ marginBottom: 14 }}>
+          <div className="adm-field" style={{ flex: "1 1 220px", maxWidth: 300 }}>
+            <label>关键词</label>
+            <Input
+              allowClear
+              maxLength={60}
+              placeholder="搜索公告标题"
+              prefix={<SearchOutlined style={{ color: "rgba(0,0,0,.25)" }} />}
+              value={kwDraft}
+              onChange={(e) => setKwDraft(e.target.value)}
+              onPressEnter={submitSearch}
+            />
           </div>
-          <button type="submit" className="btn-soft">
+          <div className="adm-field" style={{ width: 140 }}>
+            <label>状态</label>
+            <Select
+              style={{ width: "100%" }}
+              value={statusFilter}
+              options={STATUS_OPTIONS}
+              onChange={(v) => {
+                setStatusFilter(v);
+                setPage(1);
+              }}
+            />
+          </div>
+          <Button type="primary" icon={<SearchOutlined />} onClick={submitSearch}>
             查询
-          </button>
-        </form>
-        <div>
-          <label className="label mb-1 text-xs">状态</label>
-          <select
-            className="input h-10 w-36"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value as "" | "true" | "false");
-              setPage(1);
-            }}
+          </Button>
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={resetFilters}
+            disabled={!hasFilter && !kwDraft}
           >
-            <option value="">全部</option>
-            <option value="true">启用</option>
-            <option value="false">停用</option>
-          </select>
+            重置
+          </Button>
         </div>
-        {(keyword || keywordInput || statusFilter) && (
-          <button
-            type="button"
-            className="btn-ghost min-h-[40px] px-3 text-xs text-ink-muted"
-            onClick={() => {
-              setKeywordInput("");
-              setKeyword("");
-              setStatusFilter("");
-              setPage(1);
-            }}
-          >
-            重置筛选
-          </button>
-        )}
-      </div>
 
-      {isLoading ? (
-        <Skeleton className="h-80 w-full" />
-      ) : isError ? (
-        <ErrorBlock message="公告加载失败" onRetry={() => void refetch()} />
-      ) : (
-        <>
-          <TableWrap>
-            <thead>
-              <tr>
-                <Th>标题</Th>
-                <Th className="w-24">状态</Th>
-                <Th className="w-44">发布时间</Th>
-                <Th className="w-44">更新时间</Th>
-                <Th className="w-36">操作</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {!data || data.items.length === 0 ? (
-                <TableEmpty colSpan={5}>还没有公告</TableEmpty>
-              ) : (
-                data.items.map((a) => {
-                  const scheduled = new Date(a.published_at).getTime() > now;
-                  return (
-                    <tr key={a.id} className="hover:bg-page/60">
-                      <Td>
-                        <div className="flex items-center gap-2">
-                          {a.is_pinned && (
-                            <span className="chip shrink-0 bg-brand-soft px-2 py-0.5 text-[11px] text-brand">
-                              <Pin className="h-3 w-3" />
-                              置顶
-                            </span>
-                          )}
-                          <span className="max-w-[320px] truncate font-medium">{a.title}</span>
-                        </div>
-                      </Td>
-                      <Td>
-                        <div className="flex flex-wrap gap-1">
-                          {a.is_active ? (
-                            <span className="chip bg-green-50 text-green-700">启用</span>
-                          ) : (
-                            <span className="chip bg-gray-100 text-gray-500">停用</span>
-                          )}
-                          {scheduled && <span className="chip bg-accent/10 text-accent">定时</span>}
-                        </div>
-                      </Td>
-                      <Td className="whitespace-nowrap text-xs text-ink-muted">{formatDateTime(a.published_at)}</Td>
-                      <Td className="whitespace-nowrap text-xs text-ink-muted">{formatDateTime(a.updated_at)}</Td>
-                      <Td>
-                        <div className="flex items-center gap-1 text-xs">
-                          <button type="button" className="rounded-full px-2.5 py-1.5 text-accent hover:bg-accent/10" onClick={() => openEdit(a)}>
-                            编辑
-                          </button>
-                          <button type="button" className="rounded-full px-2.5 py-1.5 text-danger hover:bg-red-50" onClick={() => setDeleting(a)}>
-                            删除
-                          </button>
-                        </div>
-                      </Td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </TableWrap>
-          {data && (
-            <Pagination page={page} pageSize={ADMIN_PAGE_SIZE} total={data.total} onChange={setPage} />
-          )}
-        </>
-      )}
+        {listQuery.isError ? (
+          <Alert
+            type="error"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="公告列表加载失败"
+            description={errorText(listQuery.error, "请稍后重试")}
+            action={
+              <Button size="small" onClick={() => void listQuery.refetch()}>
+                重试
+              </Button>
+            }
+          />
+        ) : null}
+
+        <Table<AnnouncementAdmin>
+          rowKey="id"
+          size="middle"
+          loading={listQuery.isLoading || listQuery.isFetching}
+          columns={columns}
+          dataSource={data?.items ?? []}
+          scroll={{ x: 820 }}
+          locale={{
+            emptyText: emptyText(
+              hasFilter ? "没有符合条件的公告" : "还没有公告",
+              hasFilter ? "试试调整筛选条件" : "点击右上角「新建公告」发布第一条公告",
+            ),
+          }}
+          pagination={{
+            current: page,
+            pageSize: PAGE_SIZE,
+            total: data?.total ?? 0,
+            showSizeChanger: false,
+            showTotal: (t) => `共 ${t} 条公告`,
+            onChange: setPage,
+          }}
+        />
+      </Card>
 
       <Modal
-        open={open}
-        onClose={() => setOpen(false)}
+        open={formOpen}
         title={editing ? "编辑公告" : "新建公告"}
-        size="xl"
-        footer={
-          <>
-            <button type="button" className="btn-ghost border border-line" onClick={() => setOpen(false)} disabled={saving}>
-              取消
-            </button>
-            <button type="button" className="btn-primary" onClick={() => void submit()} disabled={saving}>
-              {saving && <Spinner className="h-4 w-4" />}
-              {editing ? "保存修改" : "发布公告"}
-            </button>
-          </>
-        }
+        width={640}
+        onCancel={() => {
+          if (!saving) setFormOpen(false);
+        }}
+        maskClosable={!saving}
+        footer={[
+          <Button key="cancel" onClick={() => setFormOpen(false)} disabled={saving}>
+            取消
+          </Button>,
+          <Button key="ok" type="primary" loading={saving} onClick={() => void submit()}>
+            {editing ? "保存修改" : "发布公告"}
+          </Button>,
+        ]}
       >
-        <div className="space-y-4">
-          <Field label="标题" required error={errors.title}>
-            <input
-              className="input"
-              maxLength={60}
-              placeholder="公告标题（最多 60 字）"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
+        <div className="adm-form-item" style={{ marginBottom: 14 }}>
+          <label>
+            <span className="req">*</span>标题
+          </label>
+          <Input
+            maxLength={60}
+            showCount
+            placeholder="公告标题（最多 60 字）"
+            value={title}
+            status={errors.title ? "error" : undefined}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setErrors((p) => ({ ...p, title: "" }));
+            }}
+          />
+          {errors.title ? <div className="err-msg">{errors.title}</div> : null}
+        </div>
+
+        <div className="adm-form-item" style={{ marginBottom: 14 }}>
+          <label>
+            <span className="req">*</span>正文（Markdown）
+          </label>
+          <Input.TextArea
+            rows={8}
+            maxLength={5000}
+            showCount
+            placeholder={"支持 Markdown 语法，例如：\n## 发货说明\n- 现货订单 48 小时内发货\n- 预售订单以截单页说明为准"}
+            value={content}
+            status={errors.content ? "error" : undefined}
+            onChange={(e) => {
+              setContent(e.target.value);
+              setErrors((p) => ({ ...p, content: "" }));
+            }}
+          />
+          {errors.content ? <div className="err-msg">{errors.content}</div> : null}
+        </div>
+
+        <div className="adm-form-item" style={{ marginBottom: 14 }}>
+          <label>发布时间</label>
+          <Input
+            type="datetime-local"
+            value={publishedAt}
+            status={errors.published_at ? "error" : undefined}
+            onChange={(e) => {
+              setPublishedAt(e.target.value);
+              setErrors((p) => ({ ...p, published_at: "" }));
+            }}
+          />
+          {errors.published_at ? (
+            <div className="err-msg">{errors.published_at}</div>
+          ) : (
+            <div className="hint" style={{ marginTop: 4 }}>
+              新建时留空表示立即发布，可选未来时间排期；编辑时须保留发布时间。
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+          <label className="adm-field-inline">
+            <Switch
+              checked={isPinned}
+              onChange={(v) => setIsPinned(v)}
+              aria-label="置顶公告"
             />
-          </Field>
-          <Field label="正文（Markdown）" required error={errors.content}>
-            <MarkdownEditor value={content} onChange={setContent} maxLength={20000} placeholder="支持 Markdown 语法，可先切换到「预览」查看效果" />
-          </Field>
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="发布时间" error={errors.published_at} hint="留空表示立即发布，可选未来时间排期">
-              <input
-                className="input"
-                type="datetime-local"
-                value={publishedAt}
-                onChange={(e) => setPublishedAt(e.target.value)}
-              />
-            </Field>
-            <div className="flex items-center justify-between self-end rounded-xl bg-page px-3.5 py-2.5">
-              <span className="text-sm">置顶公告</span>
-              <Switch checked={isPinned} onChange={setIsPinned} />
-            </div>
-            <div className="flex items-center justify-between self-end rounded-xl bg-page px-3.5 py-2.5">
-              <span className="text-sm">启用</span>
-              <Switch checked={isActive} onChange={setIsActive} />
-            </div>
-          </div>
+            置顶公告
+          </label>
+          <label className="adm-field-inline">
+            <Switch
+              checked={isActive}
+              onChange={(v) => setIsActive(v)}
+              aria-label="启用公告"
+            />
+            启用（停用后前台不展示）
+          </label>
         </div>
       </Modal>
-
-      <ConfirmDialog
-        open={!!deleting}
-        title="删除公告"
-        description={deleting ? `确定删除公告「${deleting.title}」吗？删除后不可恢复。` : ""}
-        confirmText="确认删除"
-        danger
-        loading={saving}
-        onCancel={() => setDeleting(null)}
-        onConfirm={() => void confirmDelete()}
-      />
     </div>
   );
 }
